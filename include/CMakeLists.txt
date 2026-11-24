@@ -1,2 +1,2 @@
-add_subdirectory(Mini)
+add_subdirectory(Top)
 add_subdirectory(NPU)

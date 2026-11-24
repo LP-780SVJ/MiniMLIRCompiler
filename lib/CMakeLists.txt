@@ -1,6 +1,5 @@
-add_subdirectory(Dialect/Mini)
+add_subdirectory(Dialect/Top)
 add_subdirectory(Dialect/NPU)
 add_subdirectory(Transforms)
 add_subdirectory(Conversion)
 add_subdirectory(Backend)
-add_subdirectory(CodeGen)

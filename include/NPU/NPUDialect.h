@@ -1,7 +1,4 @@
-#ifndef NPU_NPUDIALECT_H
-#define NPU_NPUDIALECT_H
+#pragma once
 
 #include "mlir/IR/Dialect.h"
 #include "NPU/NPUOpsDialect.h.inc"
-
-#endif

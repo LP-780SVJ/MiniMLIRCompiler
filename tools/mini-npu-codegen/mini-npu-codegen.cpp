@@ -1,202 +1,261 @@
-#include "Mini/MiniDialect.h"
 #include "NPU/NPUDialect.h"
-#include "NPU/ProgramPackage.h"
+#include "NPU/NPUOps.h"
+#include "Top/TopDialect.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
-#include "mlir/IR/Verifier.h"
 #include "mlir/Parser/Parser.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
-#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/InitLLVM.h"
-#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/JSON.h"
 #include "llvm/Support/Path.h"
-#include "llvm/Support/Program.h"
 #include "llvm/Support/raw_ostream.h"
-#include <cerrno>
-#include <filesystem>
-#if defined(__APPLE__)
-#include <cstdio>
-#elif defined(__linux__)
-#include <fcntl.h>
-#include <linux/fs.h>
-#include <sys/syscall.h>
-#include <unistd.h>
-#endif
+#include <cstdint>
+#include <cstring>
+#include <string>
 
 using namespace mlir;
 using namespace mlir::npu;
-namespace fs = std::filesystem;
 namespace cl = llvm::cl;
+namespace json = llvm::json;
 
 namespace {
 
-cl::opt<std::string> input("input", cl::desc("Scheduled MLIR file"), cl::Required);
-cl::opt<std::string> target("target", cl::desc("Virtual NPU target JSON"), cl::Required);
-cl::opt<std::string> metadata("model-metadata", cl::desc("Optional ONNX ABI metadata"));
-cl::opt<std::string> outDir("out-dir", cl::desc("New program package directory"), cl::Required);
-cl::opt<std::string> statsOut("stats-out", cl::desc("New compiler statistics JSON outside the package"));
+cl::opt<std::string> inputPath("input", cl::desc("Lowered Command MLIR file"),
+                               cl::Required);
+cl::opt<std::string> outDir("out-dir", cl::desc("Output directory"),
+                            cl::Required);
 
-llvm::Error writeFile(StringRef path, StringRef bytes,
-                      llvm::sys::fs::CreationDisposition disposition = llvm::sys::fs::CD_CreateAlways) {
+static bool writeBinary(StringRef path, StringRef data) {
   std::error_code ec;
-  llvm::raw_fd_ostream file(path, ec, disposition, llvm::sys::fs::FA_Write, llvm::sys::fs::OF_None);
-  if (ec)
-    return llvm::createStringError(ec, "cannot create %s", path.str().c_str());
-  file << bytes;
-  file.close();
-  if (file.has_error()) {
-    ec = file.error();
-    file.clear_error();
-    if (disposition == llvm::sys::fs::CD_CreateNew)
-      llvm::sys::fs::remove(path);
-    return llvm::createStringError(ec, "cannot write %s", path.str().c_str());
+  llvm::raw_fd_ostream os(path, ec, llvm::sys::fs::OF_None);
+  if (ec) {
+    llvm::errs() << "error: cannot write " << path << ": " << ec.message()
+                 << "\n";
+    return false;
   }
-  return llvm::Error::success();
+  os << data;
+  return true;
 }
 
-llvm::Error validateStaging(StringRef executable, StringRef directory) {
-  auto python = llvm::sys::findProgramByName("python3");
-  if (!python)
-    return llvm::createStringError(python.getError(), "cannot find python3 for package validation");
-  SmallString<256> script(llvm::sys::path::parent_path(executable));
-  llvm::sys::path::append(script, "mini-npu-validate-package.py");
-  std::string message;
-  int status = llvm::sys::ExecuteAndWait(*python,
-      {*python, "-I", script, "--package", directory, "--quiet"}, std::nullopt,
-      {}, 0, 0, &message);
-  if (status != 0)
-    return llvm::createStringError("staged package validation failed (exit %d)%s%s",
-                                   status, message.empty() ? "" : ": ", message.c_str());
-  return llvm::Error::success();
-}
-
-llvm::Error renameExclusive(const char *staging, const char *destination) {
-#if defined(__APPLE__)
-  if (::renamex_np(staging, destination, RENAME_EXCL) == 0)
-    return llvm::Error::success();
-#elif defined(__linux__) && defined(SYS_renameat2)
-  if (::syscall(SYS_renameat2, AT_FDCWD, staging, AT_FDCWD, destination,
-                RENAME_NOREPLACE) == 0)
-    return llvm::Error::success();
-#else
-  return llvm::createStringError("atomic no-replace publication is unavailable on this platform");
-#endif
-  return llvm::createStringError(std::error_code(errno, std::generic_category()),
-                                 "cannot publish package to %s", destination);
-}
-
-llvm::Error publish(const ProgramPackage &package, StringRef executable) {
-  fs::path destination(outDir.getValue());
-  if (!destination.empty() && !destination.has_filename())
-    destination = destination.parent_path();
-  if (destination.empty() || !destination.has_filename() ||
-      destination.filename() == "." || destination.filename() == "..")
-    return llvm::createStringError("out-dir must name a new package directory");
-  std::error_code ec;
-  const auto type = fs::symlink_status(destination, ec).type();
-  if (type != fs::file_type::not_found) {
-    if (ec)
-      return llvm::createStringError(ec, "cannot inspect out-dir");
-    return llvm::createStringError("out-dir already exists: %s", destination.c_str());
-  }
-
-  SmallString<256> staging;
-  if (auto error = llvm::sys::fs::createUniqueDirectory(
-          destination.string() + ".tmp", staging))
-    return llvm::createStringError(error, "cannot create package staging directory");
-  auto result = [&]() -> llvm::Error {
-    for (auto [name, bytes] : {std::pair<StringRef, StringRef>{"program.json", package.program},
-                              {"weights.bin", package.weights},
-                              {"manifest.json", package.manifest}}) {
-      SmallString<256> path(staging);
-      llvm::sys::path::append(path, name);
-      if (auto error = writeFile(path, bytes))
-        return error;
-    }
-    if (auto error = validateStaging(executable, staging))
-      return error;
-    return renameExclusive(staging.c_str(), destination.c_str());
-  }();
-  if (result) {
-    if (auto error = llvm::sys::fs::remove_directories(staging))
-      return llvm::joinErrors(std::move(result),
-                              llvm::createStringError(error, "cannot clean staging directory"));
-  }
-  return result;
-}
-
-llvm::Error checkStatsPath() {
-  std::error_code ec;
-  fs::path bundle = fs::weakly_canonical(outDir.getValue(), ec);
-  if (ec)
-    return llvm::createStringError(ec, "cannot resolve out-dir");
-  fs::path stats = fs::weakly_canonical(statsOut.getValue(), ec);
-  if (ec)
-    return llvm::createStringError(ec, "cannot resolve stats-out");
-  // weakly_canonical may leave a totally nonexistent relative path relative.
-  bundle = fs::absolute(bundle, ec);
-  if (ec)
-    return llvm::createStringError(ec, "cannot resolve out-dir");
-  stats = fs::absolute(stats, ec);
-  if (ec)
-    return llvm::createStringError(ec, "cannot resolve stats-out");
-  auto relative = stats.lexically_relative(bundle);
-  if (!relative.empty() && *relative.begin() != "..")
-    return llvm::createStringError("stats-out must be outside the program package");
-  if (!fs::is_directory(stats.parent_path(), ec))
-    return llvm::createStringError("stats-out parent directory must exist");
-  auto status = fs::symlink_status(statsOut.getValue(), ec);
-  if (status.type() != fs::file_type::not_found) {
-    if (ec)
-      return llvm::createStringError(ec, "cannot inspect stats-out");
-    return llvm::createStringError("stats-out already exists");
-  }
-  return llvm::Error::success();
-}
-
-llvm::Error generate(StringRef executable) {
-  DialectRegistry registry;
-  registry.insert<arith::ArithDialect, func::FuncDialect, mini::MiniDialect, NPUDialect>();
-  MLIRContext context(registry);
-  ParserConfig parser(&context, /*verifyAfterParse=*/false);
-  auto module = parseSourceFile<ModuleOp>(input.getValue(), parser);
-  if (!module || failed(verify(*module)))
-    return llvm::createStringError("scheduled MLIR parsing or verification failed");
-
-  auto profile = llvm::MemoryBuffer::getFile(target.getValue(), /*IsText=*/false,
-      /*RequiresNullTerminator=*/true, /*IsVolatile=*/true);
-  if (!profile)
-    return llvm::createStringError(profile.getError(), "cannot read target profile");
-  llvm::json::Object stats;
-  const bool emitStats = !statsOut.getValue().empty();
-  if (emitStats)
-    if (auto error = checkStatsPath())
-      return error;
-  auto package = buildProgramPackage(*module, (*profile)->getBuffer(), metadata.getValue(),
-                                     emitStats ? &stats : nullptr);
-  if (!package)
-    return package.takeError();
-  if (auto error = publish(*package, executable))
-    return error;
-  if (emitStats)
-    return writeFile(statsOut.getValue(),
-                     llvm::formatv("{0:2}\n", llvm::json::Value(std::move(stats))).str(),
-                     llvm::sys::fs::CD_CreateNew);
-  return llvm::Error::success();
-}
-
-}
+} // namespace
 
 int main(int argc, char **argv) {
-  llvm::InitLLVM init(argc, argv);
-  cl::ParseCommandLineOptions(argc, argv, "Export verified Virtual NPU ISA v1 packages\n");
-  static int executableAnchor;
-  auto executable = llvm::sys::fs::getMainExecutable(argv[0], &executableAnchor);
-  if (auto error = generate(executable)) {
-    llvm::logAllUnhandledErrors(std::move(error), llvm::errs(), "mini-npu-codegen: ");
+  llvm::InitLLVM y(argc, argv);
+  cl::ParseCommandLineOptions(argc, argv, "MiniNPUCompiler code generator\n");
+
+  DialectRegistry registry;
+  registry.insert<NPUDialect, top::TopDialect, arith::ArithDialect,
+                  func::FuncDialect>();
+  MLIRContext ctx(registry);
+  ctx.loadAllAvailableDialects();
+
+  auto module = parseSourceFile<ModuleOp>(inputPath, &ctx);
+  if (!module) {
+    llvm::errs() << "error: failed to parse " << inputPath << "\n";
     return 1;
   }
+
+  func::FuncOp mainFunc;
+  for (auto f : module->getOps<func::FuncOp>()) {
+    mainFunc = f;
+    break;
+  }
+  if (!mainFunc) {
+    llvm::errs() << "error: no func.func found\n";
+    return 1;
+  }
+
+  auto dramAttr = mainFunc->getAttrOfType<ArrayAttr>("npu.dram_tensors");
+  if (!dramAttr) {
+    llvm::errs() << "error: missing npu.dram_tensors (run --npu-lower-to-cmd first)\n";
+    return 1;
+  }
+
+  // 1. Serialize DRAM tensor table & identify inputs / outputs.
+  json::Array tensorsJson, inputsJson, outputsJson;
+  llvm::DenseMap<int64_t, int64_t> dramBaseById;
+  for (Attribute attr : dramAttr) {
+    auto dict = cast<DictionaryAttr>(attr);
+    int64_t id = cast<IntegerAttr>(dict.get("id")).getInt();
+    StringRef name = cast<StringAttr>(dict.get("name")).getValue();
+    StringRef kind = cast<StringAttr>(dict.get("kind")).getValue();
+    int64_t rows = cast<IntegerAttr>(dict.get("rows")).getInt();
+    int64_t cols = cast<IntegerAttr>(dict.get("cols")).getInt();
+    int64_t elemBytes = cast<IntegerAttr>(dict.get("elem_bytes")).getInt();
+    int64_t base = cast<IntegerAttr>(dict.get("base")).getInt();
+    int64_t sizeBytes = cast<IntegerAttr>(dict.get("size_bytes")).getInt();
+    dramBaseById[id] = base;
+
+    tensorsJson.push_back(json::Object{
+        {"id", id},
+        {"name", name.str()},
+        {"kind", kind.str()},
+        {"rows", rows},
+        {"cols", cols},
+        {"dtype", elemBytes == 4 ? "float32" : "int8"},
+        {"elem_bytes", elemBytes},
+        {"base", base},
+        {"size_bytes", sizeBytes},
+    });
+    if (kind == "input")
+      inputsJson.push_back(json::Object{{"name", name.str()}, {"tensor_id", id}});
+    else if (kind == "output")
+      outputsJson.push_back(json::Object{{"name", name.str()}, {"tensor_id", id}});
+  }
+
+  // 2. Pack constant weights/biases into flat weights.bin.
+  std::string weightsBytes;
+  json::Array weightsJson;
+  for (Operation &op : mainFunc.front()) {
+    auto cst = dyn_cast<arith::ConstantOp>(&op);
+    if (!cst)
+      continue;
+    auto tidAttr = cst->getAttrOfType<IntegerAttr>("npu.tensor_id");
+    if (!tidAttr)
+      continue;
+    int64_t tid = tidAttr.getInt();
+    int64_t fileOff = static_cast<int64_t>(weightsBytes.size());
+
+    if (auto fpAttr = dyn_cast<DenseFPElementsAttr>(cst.getValue())) {
+      for (const APFloat &v : fpAttr.getValues<APFloat>()) {
+        float f = v.convertToFloat();
+        char buf[4];
+        std::memcpy(buf, &f, 4);
+        weightsBytes.append(buf, 4);
+      }
+    } else if (auto intAttr = dyn_cast<DenseIntElementsAttr>(cst.getValue())) {
+      for (const APInt &v : intAttr.getValues<APInt>()) {
+        int8_t b = static_cast<int8_t>(v.getSExtValue());
+        weightsBytes.push_back(static_cast<char>(b));
+      }
+    }
+    int64_t sizeBytes = static_cast<int64_t>(weightsBytes.size()) - fileOff;
+    weightsJson.push_back(json::Object{
+        {"tensor_id", tid},
+        {"dram_base", dramBaseById[tid]},
+        {"file_offset", fileOff},
+        {"size_bytes", sizeBytes},
+    });
+  }
+
+  // 3. Emit flat instruction stream directly from NPU Command Ops.
+  json::Array instrsJson;
+  for (Operation &op : mainFunc.front()) {
+    if (auto z = dyn_cast<ZeroOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "ZERO"},
+          {"sram_addr", z.getSramAddr()},
+          {"rows", z.getRows()},
+          {"cols", z.getCols()},
+          {"elem_bytes", z.getElemBytes()},
+      });
+    } else if (auto ld = dyn_cast<DMALoadOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "DMA_LOAD"},
+          {"tensor_id", ld.getTensorId()},
+          {"dram_offset", ld.getDramOffset()},
+          {"sram_addr", ld.getSramAddr()},
+          {"rows", ld.getRows()},
+          {"cols", ld.getCols()},
+          {"src_stride_bytes", ld.getSrcStrideBytes()},
+          {"elem_bytes", ld.getElemBytes()},
+          {"async", ld.getAsyncFlag()},
+          {"event_id", static_cast<int64_t>(ld.getEventId())},
+      });
+    } else if (auto st = dyn_cast<DMAStoreOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "DMA_STORE"},
+          {"tensor_id", st.getTensorId()},
+          {"dram_offset", st.getDramOffset()},
+          {"sram_addr", st.getSramAddr()},
+          {"rows", st.getRows()},
+          {"cols", st.getCols()},
+          {"dst_stride_bytes", st.getDstStrideBytes()},
+          {"elem_bytes", st.getElemBytes()},
+          {"async", st.getAsyncFlag()},
+          {"event_id", static_cast<int64_t>(st.getEventId())},
+      });
+    } else if (auto mm = dyn_cast<MatMulTileOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "MATMUL_TILE"},
+          {"a_sram", mm.getASram()},
+          {"b_sram", mm.getBSram()},
+          {"c_sram", mm.getCSram()},
+          {"m", mm.getM()},
+          {"n", mm.getN()},
+          {"k", mm.getK()},
+          {"is_int8", mm.getIsInt8()},
+          {"a_scale", static_cast<double>(mm.getAScale().convertToFloat())},
+          {"b_scale", static_cast<double>(mm.getBScale().convertToFloat())},
+          {"out_scale", static_cast<double>(mm.getOutScale().convertToFloat())},
+          {"bias_sram", static_cast<int64_t>(mm.getBiasSram())},
+          {"has_relu", mm.getHasRelu()},
+          {"is_last_k", mm.getIsLastK()},
+          {"out_sram", mm.getOutSram()},
+          {"out_is_int8", mm.getOutIsInt8()},
+      });
+    } else if (auto v = dyn_cast<VecOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "VEC_OP"},
+          {"op_kind", v.getOpKind().str()},
+          {"a_sram", v.getASram()},
+          {"b_sram", static_cast<int64_t>(v.getBSram())},
+          {"out_sram", v.getOutSram()},
+          {"rows", v.getRows()},
+          {"cols", v.getCols()},
+          {"is_bias_1d", v.getIsBias_1d()},
+          {"has_relu", v.getHasRelu()},
+          {"is_int8", v.getIsInt8()},
+          {"a_scale", static_cast<double>(v.getAScale().convertToFloat())},
+          {"b_scale", static_cast<double>(v.getBScale().convertToFloat())},
+          {"out_scale", static_cast<double>(v.getOutScale().convertToFloat())},
+      });
+    } else if (auto w = dyn_cast<WaitOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "WAIT"},
+          {"event_id", w.getEventId()},
+      });
+    }
+  }
+
+  std::string targetName = "virtual-npu-v1";
+  if (auto t = mainFunc->getAttrOfType<StringAttr>("npu.target"))
+    targetName = t.getValue().str();
+  int64_t dramTotal = 0;
+  if (auto d = mainFunc->getAttrOfType<IntegerAttr>("npu.dram_total_bytes"))
+    dramTotal = d.getInt();
+  int64_t sramPeak = 0;
+  if (auto s = mainFunc->getAttrOfType<IntegerAttr>("npu.sram_peak_bytes"))
+    sramPeak = s.getInt();
+
+  json::Object program{
+      {"target", targetName},
+      {"dram_total_bytes", dramTotal},
+      {"sram_peak_bytes", sramPeak},
+      {"tensors", std::move(tensorsJson)},
+      {"inputs", std::move(inputsJson)},
+      {"outputs", std::move(outputsJson)},
+      {"weights", std::move(weightsJson)},
+      {"instructions", std::move(instrsJson)},
+  };
+
+  if (auto ec = llvm::sys::fs::create_directories(outDir)) {
+    llvm::errs() << "error: cannot create " << outDir << ": " << ec.message()
+                 << "\n";
+    return 1;
+  }
+
+  SmallString<256> progPath(outDir), weightPath(outDir);
+  llvm::sys::path::append(progPath, "program.json");
+  llvm::sys::path::append(weightPath, "weights.bin");
+
+  std::string progStr;
+  llvm::raw_string_ostream progOs(progStr);
+  progOs << llvm::formatv("{0:2}\n", json::Value(std::move(program)));
+
+  if (!writeBinary(progPath, progStr) || !writeBinary(weightPath, weightsBytes))
+    return 1;
   return 0;
 }

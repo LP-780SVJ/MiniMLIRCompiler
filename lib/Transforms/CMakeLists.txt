@@ -1,14 +1,9 @@
-add_mlir_library(MLIRMiniTransforms
-  AddReluFusion.cpp
-
-  ADDITIONAL_HEADER_DIRS
-  ${PROJECT_SOURCE_DIR}/include/Mini
+add_mlir_library(MLIRTopTransforms
+  TopFusion.cpp
 
   LINK_LIBS PUBLIC
-  MLIRMini
-  MLIRIR
+  MLIRTopDialect
   MLIRFuncDialect
   MLIRPass
-  MLIRRewrite
   MLIRTransformUtils
 )

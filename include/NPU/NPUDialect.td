@@ -5,9 +5,8 @@ include "mlir/IR/OpBase.td"
 
 def NPU_Dialect : Dialect {
   let name = "npu";
+  let summary = "Hardware-aware NPU compute and command dialect";
   let cppNamespace = "::mlir::npu";
-  let summary = "Compute operations targeting Virtual NPU v1";
-  let hasOperationAttrVerify = 1;
 }
 
 #endif
