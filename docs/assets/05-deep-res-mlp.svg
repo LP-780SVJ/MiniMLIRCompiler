@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 820" width="1120" height="820">
+  <defs>
+    <style>
+      .title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 20px; font-weight: 700; fill: #0F172A; }
+      .subtitle { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 13px; fill: #475569; }
+      .node-title { font-family: -apple-system, "PingFang SC", "SF Mono", monospace; font-size: 13.5px; font-weight: 700; fill: #0F172A; }
+      .node-sub { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 11px; fill: #334155; }
+      .badge { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 10.5px; font-weight: 700; fill: #FFFFFF; }
+      .edge-lbl { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 11px; font-weight: 600; fill: #334155; }
+      .tag-text { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 11px; font-weight: 600; }
+      .note { font-family: -apple-system, "PingFang SC", "SF Mono", sans-serif; font-size: 12px; fill: #334155; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+    </marker>
+    <marker id="arr-skip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED" />
+    </marker>
+    <filter id="sh" x="-3%" y="-4%" width="106%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0F172A" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <rect width="1120" height="820" rx="16" fill="#FFFFFF" />
+  <rect x="1" y="1" width="1118" height="818" rx="15" fill="none" stroke="#E2E8F0" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="560" y="38" text-anchor="middle" class="title">DeepResMLP 网络拓扑与编译映射图 (15 ONNX 节点 → 6 Fused Ops)</text>
+  <text x="560" y="60" text-anchor="middle" class="subtitle">Batch = 64 · 5 层全连接 + 1 处残差跳跃 · 总计算量 19.4M MACs · 峰值激活 128 KiB (1.0× SRAM) · 加速比 27.60× (O0→O4)</text>
+
+  <!-- Column headers -->
+  <text x="415" y="88" text-anchor="middle" class="tag-text" style="fill:#1D4ED8;">ONNX 计算图主干 &amp; TopFusion 融合单元</text>
+  <text x="895" y="88" text-anchor="middle" class="tag-text" style="fill:#047857;">NPU 硬件 Tiling 网格与 O3 / O4 策略</text>
+
+  <!-- Input X -->
+  <g filter="url(#sh)">
+    <rect x="215" y="100" width="400" height="46" rx="10" fill="#F8FAFC" stroke="#64748B" stroke-width="1.8" />
+    <text x="415" y="121" text-anchor="middle" class="node-title">Input X : tensor&lt;64×128xf32&gt;</text>
+    <text x="415" y="137" text-anchor="middle" class="node-sub">32.0 KiB (0.25× SRAM) · N(0, 1) 随机特征输入</text>
+  </g>
+  <rect x="715" y="106" width="360" height="34" rx="8" fill="#F8FAFC" stroke="#CBD5E1" />
+  <text x="895" y="127" text-anchor="middle" class="node-sub">O4 入口自动插入 npu.quantize (FP32 → INT8)</text>
+
+  <line x1="415" y1="146" x2="415" y2="173" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- FC1 -->
+  <g filter="url(#sh)">
+    <rect x="175" y="176" width="480" height="58" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8" />
+    <rect x="187" y="185" width="106" height="19" rx="9" fill="#2563EB" />
+    <text x="240" y="198" text-anchor="middle" class="badge">fused_matmul</text>
+    <text x="304" y="199" text-anchor="start" class="node-title" style="font-size:13px;">FC1 : MatMul(W1[128×512]) + Bias(b1) + ReLU</text>
+    <text x="415" y="222" text-anchor="middle" class="node-sub">输出 fc1_out : [64, 512] · 128.0 KiB (1.0× SRAM · 峰值激活)</text>
+  </g>
+  <rect x="715" y="179" width="360" height="52" rx="8" fill="#ECFDF5" stroke="#10B981" stroke-width="1.4" />
+  <text x="895" y="199" text-anchor="middle" class="tag-text" style="fill:#047857;">Grid (M×N×K) = (1×8×2) · 1,024 → 16 Tiles</text>
+  <text x="895" y="218" text-anchor="middle" class="node-sub">O3 FP32: Pin-A(8x)+DB  |  O4 INT8: Pin-A(8x)+DB</text>
+
+  <line x1="415" y1="234" x2="415" y2="261" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- FC2 -->
+  <g filter="url(#sh)">
+    <rect x="175" y="264" width="480" height="58" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8" />
+    <rect x="187" y="273" width="106" height="19" rx="9" fill="#2563EB" />
+    <text x="240" y="286" text-anchor="middle" class="badge">fused_matmul</text>
+    <text x="304" y="287" text-anchor="start" class="node-title" style="font-size:13px;">FC2 : MatMul(W2[512×256]) + Bias(b2) + ReLU</text>
+    <text x="415" y="310" text-anchor="middle" class="node-sub">输入 128 KiB → 输出 fc2_out : [64, 256] · 64.0 KiB (0.5× SRAM)</text>
+  </g>
+  <rect x="715" y="267" width="360" height="52" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6" />
+  <text x="895" y="287" text-anchor="middle" class="tag-text" style="fill:#B45309;">Grid (M×N×K) = (1×4×8) · 2,048 → 32 Tiles</text>
+  <text x="895" y="306" text-anchor="middle" class="node-sub">O3: Stream-DB(K=8) → O4 INT8 解锁 Pin-A(4x)+DB</text>
+
+  <line x1="415" y1="322" x2="415" y2="349" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- FC3 -->
+  <g filter="url(#sh)">
+    <rect x="175" y="352" width="480" height="58" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8" />
+    <rect x="187" y="361" width="106" height="19" rx="9" fill="#2563EB" />
+    <text x="240" y="374" text-anchor="middle" class="badge">fused_matmul</text>
+    <text x="304" y="375" text-anchor="start" class="node-title" style="font-size:13px;">FC3 : MatMul(W3[256×256]) + Bias(b3) + ReLU</text>
+    <text x="415" y="398" text-anchor="middle" class="node-sub">输出 fc3_out : [64, 256] · 64.0 KiB (O3 峰值 SRAM = 112.2 KiB)</text>
+  </g>
+  <rect x="715" y="355" width="360" height="52" rx="8" fill="#ECFDF5" stroke="#10B981" stroke-width="1.4" />
+  <text x="895" y="375" text-anchor="middle" class="tag-text" style="fill:#047857;">Grid (M×N×K) = (1×4×4) · 1,024 → 16 Tiles</text>
+  <text x="895" y="394" text-anchor="middle" class="node-sub">O3 FP32: Pin-A(4x)+DB  |  O4 INT8: Pin-A(4x)+DB</text>
+
+  <line x1="415" y1="410" x2="415" y2="437" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- FC4 -->
+  <g filter="url(#sh)">
+    <rect x="175" y="440" width="480" height="58" rx="10" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.8" />
+    <rect x="187" y="449" width="106" height="19" rx="9" fill="#3B82F6" />
+    <text x="240" y="462" text-anchor="middle" class="badge">fused_matmul</text>
+    <text x="304" y="463" text-anchor="start" class="node-title" style="font-size:13px;">FC4 : MatMul(W4[256×128]) + Bias(b4) (无 ReLU)</text>
+    <text x="415" y="486" text-anchor="middle" class="node-sub">输出 fc4_out : [64, 128] · 32.0 KiB (对齐输入通道用于残差相加)</text>
+  </g>
+  <rect x="715" y="443" width="360" height="52" rx="8" fill="#ECFDF5" stroke="#10B981" stroke-width="1.4" />
+  <text x="895" y="463" text-anchor="middle" class="tag-text" style="fill:#047857;">Grid (M×N×K) = (1×2×4) · 512 → 8 Tiles</text>
+  <text x="895" y="482" text-anchor="middle" class="node-sub">O3 FP32: Pin-A(2x)+DB  |  O4 INT8: Pin-A(2x)+DB</text>
+
+  <line x1="415" y1="498" x2="415" y2="525" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- Residual Add + ReLU -->
+  <g filter="url(#sh)">
+    <rect x="175" y="528" width="480" height="54" rx="10" fill="#F5F3FF" stroke="#7C3AED" stroke-width="2" />
+    <rect x="187" y="537" width="116" height="19" rx="9" fill="#7C3AED" />
+    <text x="245" y="550" text-anchor="middle" class="badge">fused_add_relu</text>
+    <text x="314" y="551" text-anchor="start" class="node-title" style="font-size:13px;">Residual Skip : Add(fc4_out, X) + ReLU</text>
+    <text x="415" y="572" text-anchor="middle" class="node-sub">输出 res_out : [64, 128] · 32.0 KiB (INT8 双分支异 Scale 对齐相加)</text>
+  </g>
+  <rect x="715" y="531" width="360" height="48" rx="8" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.4" />
+  <text x="895" y="551" text-anchor="middle" class="tag-text" style="fill:#6D28D9;">VecOp Tiling: 64×64 (2 Tiles)</text>
+  <text x="895" y="569" text-anchor="middle" class="node-sub">消除 res_add 中间张量 DRAM 写回与重读</text>
+
+  <!-- Residual Skip Arrow from X -> Residual Add -->
+  <path d="M 215 123 L 96 123 L 96 555 L 170 555" fill="none" stroke="#7C3AED" stroke-width="2.2" stroke-dasharray="7,4" marker-end="url(#arr-skip)" />
+  <rect x="34" y="314" width="124" height="44" rx="8" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.3" />
+  <text x="96" y="333" text-anchor="middle" class="tag-text" style="fill:#6D28D9;">Residual Skip</text>
+  <text x="96" y="349" text-anchor="middle" class="node-sub">X [64, 128] (32K)</text>
+
+  <line x1="415" y1="582" x2="415" y2="609" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- Head -->
+  <g filter="url(#sh)">
+    <rect x="175" y="612" width="480" height="58" rx="10" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.8" />
+    <rect x="187" y="621" width="106" height="19" rx="9" fill="#3B82F6" />
+    <text x="240" y="634" text-anchor="middle" class="badge">fused_matmul</text>
+    <text x="304" y="635" text-anchor="start" class="node-title" style="font-size:13px;">Head : MatMul(W5[128×64]) + Bias(b5)</text>
+    <text x="415" y="658" text-anchor="middle" class="node-sub">分类头输出 Y : tensor&lt;64×64xf32&gt; · 16.0 KiB</text>
+  </g>
+  <rect x="715" y="615" width="360" height="52" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.4" />
+  <text x="895" y="635" text-anchor="middle" class="tag-text" style="fill:#334155;">Grid (M×N×K) = (1×1×2) · 128 → 2 Tiles</text>
+  <text x="895" y="654" text-anchor="middle" class="node-sub">Stream-DB(K=2) · O4 出口插 npu.dequantize</text>
+
+  <!-- Summary Footer -->
+  <rect x="34" y="694" width="1052" height="102" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.4" />
+  <text x="56" y="720" class="node-title">DeepResMLP 编译特征总结（定位：小批量、计算密集、高 DMA 掩盖率基线）</text>
+  <text x="56" y="744" class="note">• 融合效果：15 个 ONNX 节点 → 6 个融合 Op（5 个 fused_matmul + 1 个 fused_add_relu），DRAM 流量从 11.1 MB 降至 9.9 MB (O1)。</text>
+  <text x="56" y="764" class="note">• 分块与调度：总 Tile 数从 4,736 降至 74（64×），O3 双缓冲掩盖率达 60.8%、MAC 利用率 70.2%，O4 INT8 加速 27.60× (cos=0.99958)。</text>
+  <text x="56" y="784" class="note">• 局限对比：因 Batch M=64 恰好等于原生块 64，沿 M 维仅 1 块且峰值激活仅 128 KiB (1.0× SRAM) —— 这也是引入 MiniMobileNet (16× SRAM) 的核心原因。</text>
+</svg>

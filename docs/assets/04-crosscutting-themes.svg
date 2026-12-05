@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 500" width="1100" height="500">
+  <defs>
+    <style>
+      .title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 20px; font-weight: 700; fill: #0F172A; }
+      .subtitle { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 13px; fill: #475569; }
+      .lane-tag { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif; font-size: 13px; font-weight: 700; }
+      .box-title { font-family: -apple-system, "PingFang SC", "SF Mono", monospace; font-size: 12.5px; font-weight: 700; fill: #0F172A; }
+      .box-sub { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 10.5px; fill: #475569; }
+    </style>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB" />
+    </marker>
+    <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669" />
+    </marker>
+    <marker id="arr-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706" />
+    </marker>
+    <marker id="arr-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED" />
+    </marker>
+  </defs>
+
+  <rect width="1100" height="500" rx="16" fill="#FFFFFF" />
+  <rect x="1" y="1" width="1098" height="498" rx="15" fill="none" stroke="#E2E8F0" stroke-width="1.5" />
+
+  <text x="550" y="38" text-anchor="middle" class="title">MiniNPUCompiler 四大横切架构主线（打破文件边界串联设计动机）</text>
+  <text x="550" y="60" text-anchor="middle" class="subtitle">纵向按 Pass 读实现（How），横向按「内存 · 精度 · Roofline 性能 · MLIR 机制」四条主线串起设计因果（Why）</text>
+
+  <!-- Row 1: Memory & Layout (Blue) -->
+  <rect x="36" y="80" width="1028" height="90" rx="12" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4" />
+  <text x="52" y="102" class="lane-tag" style="fill:#1D4ED8;">横切线 1 · 内存与布局流 (Memory &amp; Layout)</text>
+  <rect x="52" y="112" width="215" height="46" rx="8" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.5" />
+  <text x="159" y="132" text-anchor="middle" class="box-title">Tensor SSA (值语义)</text>
+  <text x="159" y="149" text-anchor="middle" class="box-sub">Top / NPU Compute IR</text>
+  <line x1="267" y1="135" x2="305" y2="135" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arr-b)" />
+
+  <rect x="308" y="112" width="225" height="46" rx="8" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.5" />
+  <text x="420" y="132" text-anchor="middle" class="box-title">DRAM 64B 对齐线性规划</text>
+  <text x="420" y="149" text-anchor="middle" class="box-sub">NPULowerToCmd::allocDRAM</text>
+  <line x1="533" y1="135" x2="571" y2="135" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arr-b)" />
+
+  <rect x="574" y="112" width="225" height="46" rx="8" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.5" />
+  <text x="686" y="132" text-anchor="middle" class="box-title">SRAM 128 KiB 静态切分</text>
+  <text x="686" y="149" text-anchor="middle" class="box-sub">C / Bias / Pin-A / Ping-Pong</text>
+  <line x1="799" y1="135" x2="837" y2="135" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arr-b)" />
+
+  <rect x="840" y="112" width="208" height="46" rx="8" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.5" />
+  <text x="944" y="132" text-anchor="middle" class="box-title">2D Strided DMA 零拷贝</text>
+  <text x="944" y="149" text-anchor="middle" class="box-sub">simulator.py as_strided</text>
+
+  <!-- Row 2: Precision & Equivalence (Green) -->
+  <rect x="36" y="182" width="1028" height="90" rx="12" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.4" />
+  <text x="52" y="204" class="lane-tag" style="fill:#047857;">横切线 2 · 数值精度与语义等价流 (Correctness &amp; Precision)</text>
+  <rect x="52" y="214" width="215" height="46" rx="8" fill="#FFFFFF" stroke="#10B981" stroke-width="1.5" />
+  <text x="159" y="234" text-anchor="middle" class="box-title">onnx.name 全链路透传</text>
+  <text x="159" y="251" text-anchor="middle" class="box-sub">calibrate → fuse → quantize</text>
+  <line x1="267" y1="237" x2="305" y2="237" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-g)" />
+
+  <rect x="308" y="214" width="225" height="46" rx="8" fill="#FFFFFF" stroke="#10B981" stroke-width="1.5" />
+  <text x="420" y="234" text-anchor="middle" class="box-title">hasOneUse() 融合保护</text>
+  <text x="420" y="251" text-anchor="middle" class="box-sub">防止多用分支破坏或重算</text>
+  <line x1="533" y1="237" x2="571" y2="237" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-g)" />
+
+  <rect x="574" y="214" width="225" height="46" rx="8" fill="#FFFFFF" stroke="#10B981" stroke-width="1.5" />
+  <text x="686" y="234" text-anchor="middle" class="box-title">对称 INT8 + INT32 累加</text>
+  <text x="686" y="251" text-anchor="middle" class="box-sub">FP32 Bias + 残差 Scale 对齐</text>
+  <line x1="799" y1="237" x2="837" y2="237" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-g)" />
+
+  <rect x="840" y="214" width="208" height="46" rx="8" fill="#FFFFFF" stroke="#10B981" stroke-width="1.5" />
+  <text x="944" y="234" text-anchor="middle" class="box-title">Golden 参考闭环回归</text>
+  <text x="944" y="251" text-anchor="middle" class="box-sub">FP32 3e-6 · INT8 cos&gt;0.999</text>
+
+  <!-- Row 3: Performance & Roofline (Amber) -->
+  <rect x="36" y="284" width="1028" height="90" rx="12" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+  <text x="52" y="306" class="lane-tag" style="fill:#B45309;">横切线 3 · 硬件性能与 Roofline 驱动流 (Performance &amp; Roofline)</text>
+  <rect x="52" y="316" width="215" height="46" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.5" />
+  <text x="159" y="336" text-anchor="middle" class="box-title">HardwareConfig JSON</text>
+  <text x="159" y="353" text-anchor="middle" class="box-sub">128K SRAM · 32B/cyc · MACs</text>
+  <line x1="267" y1="339" x2="305" y2="339" stroke="#D97706" stroke-width="1.8" marker-end="url(#arr-o)" />
+
+  <rect x="308" y="316" width="225" height="46" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.5" />
+  <text x="420" y="336" text-anchor="middle" class="box-title">NPUTiling 算术强度寻优</text>
+  <text x="420" y="353" text-anchor="middle" class="box-sub">AI: 2 → 8 MACs/B (64× 减块)</text>
+  <line x1="533" y1="339" x2="571" y2="339" stroke="#D97706" stroke-width="1.8" marker-end="url(#arr-o)" />
+
+  <rect x="574" y="316" width="225" height="46" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.5" />
+  <text x="686" y="336" text-anchor="middle" class="box-title">Pin-A 复用 + DB 软流水</text>
+  <text x="686" y="353" text-anchor="middle" class="box-sub">FP32 流式 → INT8 解锁驻留</text>
+  <line x1="799" y1="339" x2="837" y2="339" stroke="#D97706" stroke-width="1.8" marker-end="url(#arr-o)" />
+
+  <rect x="840" y="316" width="208" height="46" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.5" />
+  <text x="944" y="336" text-anchor="middle" class="box-title">双队列 Cycle + WAR 模型</text>
+  <text x="944" y="353" text-anchor="middle" class="box-sub">O0→O4 26x~27.6x 消融验证</text>
+
+  <!-- Row 4: MLIR Infrastructure (Purple) -->
+  <rect x="36" y="386" width="1028" height="90" rx="12" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.4" />
+  <text x="52" y="408" class="lane-tag" style="fill:#6D28D9;">横切线 4 · MLIR 编译器基础设施机制 (MLIR Mechanics)</text>
+  <rect x="52" y="418" width="215" height="46" rx="8" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.5" />
+  <text x="159" y="438" text-anchor="middle" class="box-title">ODS TableGen (*.td)</text>
+  <text x="159" y="455" text-anchor="middle" class="box-sub">声明式定义 Op/Attr/Effects</text>
+  <line x1="267" y1="441" x2="305" y2="441" stroke="#7C3AED" stroke-width="1.8" marker-end="url(#arr-p)" />
+
+  <rect x="308" y="418" width="225" height="46" rx="8" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.5" />
+  <text x="420" y="438" text-anchor="middle" class="box-title">Op Verifier 防御式校验</text>
+  <text x="420" y="455" text-anchor="middle" class="box-sub">Shape/Broadcast 静态拦截</text>
+  <line x1="533" y1="441" x2="571" y2="441" stroke="#7C3AED" stroke-width="1.8" marker-end="url(#arr-p)" />
+
+  <rect x="574" y="418" width="225" height="46" rx="8" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.5" />
+  <text x="686" y="438" text-anchor="middle" class="box-title">GreedyRewrite / Conversion</text>
+  <text x="686" y="455" text-anchor="middle" class="box-sub">PatternBenefit + IllegalTarget</text>
+  <line x1="799" y1="441" x2="837" y2="441" stroke="#7C3AED" stroke-width="1.8" marker-end="url(#arr-p)" />
+
+  <rect x="840" y="418" width="208" height="46" rx="8" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.5" />
+  <text x="944" y="438" text-anchor="middle" class="box-title">类型擦除 Command IR</text>
+  <text x="944" y="455" text-anchor="middle" class="box-sub">Pass Pipeline 独立开关消融</text>
+</svg>

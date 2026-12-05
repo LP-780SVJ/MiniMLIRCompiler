@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" width="1120" height="620">
+  <defs>
+    <style>
+      .title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 20px; font-weight: 700; fill: #0F172A; }
+      .subtitle { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 13px; fill: #475569; }
+      .row-title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 13.5px; font-weight: 700; fill: #0F172A; }
+      .row-sub { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 11px; fill: #475569; }
+      .blk-title { font-family: -apple-system, "PingFang SC", "SF Mono", monospace; font-size: 11.5px; font-weight: 700; fill: #0F172A; }
+      .blk-sub { font-family: "SF Mono", Menlo, Monaco, sans-serif; font-size: 10px; fill: #334155; }
+      .axis { font-family: "SF Mono", Menlo, Monaco, sans-serif; font-size: 11px; fill: #64748B; }
+      .limit { font-family: -apple-system, "PingFang SC", "SF Mono", sans-serif; font-size: 12px; font-weight: 700; fill: #DC2626; }
+      .note { font-family: -apple-system, "PingFang SC", "SF Mono", sans-serif; font-size: 11.8px; fill: #334155; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="620" rx="16" fill="#FFFFFF" />
+  <rect x="1" y="1" width="1118" height="618" rx="15" fill="none" stroke="#E2E8F0" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="560" y="36" text-anchor="middle" class="title">4D Conv2D 在 128 KiB 片上 SRAM 中的真实内存布局与策略跃迁 (按字节比例绘制)</text>
+  <text x="560" y="57" text-anchor="middle" class="subtitle">地址布局: [0] C_acc (Tco·Th·Tw·4B 始终 4B) → Bias (Tco·4B) → Input Ping/Pong (含 Halo 边界) → Weight (WS 常驻或 Ci 双缓冲)</text>
+
+  <!-- Scale bar: x=60 (0 KB) to x=956 (128 KB), 7 px per KB -->
+  <line x1="60" y1="84" x2="60" y2="522" stroke="#CBD5E1" stroke-width="1" />
+  <line x1="284" y1="84" x2="284" y2="522" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="508" y1="84" x2="508" y2="522" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="732" y1="84" x2="732" y2="522" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="956" y1="78" x2="956" y2="528" stroke="#DC2626" stroke-width="2" stroke-dasharray="6,4" />
+
+  <text x="60" y="78" text-anchor="middle" class="axis">0 KB</text>
+  <text x="284" y="78" text-anchor="middle" class="axis">32 KB</text>
+  <text x="508" y="78" text-anchor="middle" class="axis">64 KB</text>
+  <text x="732" y="78" text-anchor="middle" class="axis">96 KB</text>
+  <text x="956" y="74" text-anchor="middle" class="limit">128 KiB SRAM 上限</text>
+
+  <!-- Scenario 1: VGG-11 Conv1 (O3 FP32: WS + HaloReuse + DB, 79.1 KB) -->
+  <text x="60" y="108" class="row-title">场景 1 · VGG-11 Conv1 [64×224×224] (12.25 MiB = 98× SRAM!) → O3 FP32: Tile (1, 224, 64, 3) WS+HaloReuse+DB</text>
+  <text x="60" y="124" class="row-sub">整行 Tw=224 零 W 重叠 · C_acc = 56 KB, Bias = 0.25 KB, Input Ping/Pong 各 3×3×224×4B = 7.9 KB, W 常驻 6.8 KB → 仅占 78.8 KB!</text>
+  <!-- Bar 1: y=132, h=46, 7px/KB -->
+  <!-- C: 56KB = 392px (60..452) -->
+  <rect x="60" y="132" width="392" height="46" rx="4" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.5" />
+  <text x="256" y="153" text-anchor="middle" class="blk-title">C_acc (64 × 1 × 224 × 4B, FP32)</text>
+  <text x="256" y="168" text-anchor="middle" class="blk-sub">56.0 KB (完整 64 通道整行输出累加器)</text>
+  <!-- Bias: 4px (452..456) -->
+  <rect x="452" y="132" width="4" height="46" fill="#FEF08A" stroke="#CA8A04" stroke-width="1" />
+  <!-- In Ping: 7.9KB = 55px (456..511) -->
+  <rect x="456" y="132" width="55" height="46" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.5" />
+  <text x="483" y="153" text-anchor="middle" class="blk-title" style="font-size:10px;">In P0</text>
+  <text x="483" y="167" text-anchor="middle" class="blk-sub" style="font-size:9px;">7.9K</text>
+  <!-- In Pong: 7.9KB = 55px (511..566) -->
+  <rect x="511" y="132" width="55" height="46" rx="3" fill="#A7F3D0" stroke="#059669" stroke-width="1.5" />
+  <text x="538" y="153" text-anchor="middle" class="blk-title" style="font-size:10px;">In P1</text>
+  <text x="538" y="167" text-anchor="middle" class="blk-sub" style="font-size:9px;">7.9K</text>
+  <!-- W pinned: 6.8KB = 48px (566..614) -->
+  <rect x="566" y="132" width="48" height="46" rx="3" fill="#FFEDD5" stroke="#EA580C" stroke-width="1.5" />
+  <text x="590" y="153" text-anchor="middle" class="blk-title" style="font-size:10px;">W常驻</text>
+  <text x="590" y="167" text-anchor="middle" class="blk-sub" style="font-size:9px;">6.8K</text>
+  <!-- Free -->
+  <rect x="614" y="132" width="342" height="46" rx="3" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4,3" />
+  <text x="785" y="159" text-anchor="middle" class="axis">空闲 49.2 KB (O4 INT8 下 Th 翻倍为 2，C=112K)</text>
+  <text x="970" y="159" class="blk-title" style="fill:#047857;">78.8 KB</text>
+
+  <!-- Scenario 2: MiniConvNet c2_out FP32 (125.2 KB) vs INT8 (92.9 KB, Th 2->7!) -->
+  <text x="60" y="210" class="row-title">场景 2 · MiniConvNet c2_out [64×34×34] (O3 FP32 贴红线 125.2 KB → O4 INT8 权重缩 4× 使 Th 暴增 3.5×!)</text>
+  <text x="60" y="226" class="row-sub">O3 FP32 Tile(2,34,64,32): C(17K) + In×2(36K) + W常驻(72K) = 125.2 KB (17H) → O4 INT8 Tile(7,34,64,32): W缩至 18K，Th 扩至 7 (仅 5H)!</text>
+  <!-- Bar 2a (O3 FP32): y=234, h=38 -->
+  <rect x="60" y="234" width="119" height="38" rx="4" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.5" />
+  <text x="119" y="257" text-anchor="middle" class="blk-title" style="font-size:10.5px;">O3 C(17.0K)</text>
+  <rect x="179" y="234" width="126" height="38" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.4" />
+  <text x="242" y="257" text-anchor="middle" class="blk-title" style="font-size:10.5px;">In P0 (18.0K)</text>
+  <rect x="305" y="234" width="126" height="38" rx="3" fill="#A7F3D0" stroke="#059669" stroke-width="1.4" />
+  <text x="368" y="257" text-anchor="middle" class="blk-title" style="font-size:10.5px;">In P1 (18.0K)</text>
+  <rect x="431" y="234" width="504" height="38" rx="3" fill="#FFEDD5" stroke="#EA580C" stroke-width="1.6" />
+  <text x="683" y="257" text-anchor="middle" class="blk-title">W 常驻 (64×32×3×3 × 4B = 72.0 KB · FP32 权重占大头!)</text>
+  <text x="970" y="257" class="blk-title" style="fill:#DC2626;">125.2 KB</text>
+
+  <!-- Bar 2b (O4 INT8): y=278, h=38 -->
+  <rect x="60" y="278" width="417" height="38" rx="4" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.6" />
+  <text x="268" y="301" text-anchor="middle" class="blk-title">O4 C_acc INT32 (64 × 7 × 34 × 4B = 59.5 KB · Th 从 2 扩至 7!)</text>
+  <rect x="477" y="278" width="70" height="38" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.4" />
+  <text x="512" y="301" text-anchor="middle" class="blk-title" style="font-size:10px;">P0 10K</text>
+  <rect x="547" y="278" width="70" height="38" rx="3" fill="#A7F3D0" stroke="#059669" stroke-width="1.4" />
+  <text x="582" y="301" text-anchor="middle" class="blk-title" style="font-size:10px;">P1 10K</text>
+  <rect x="617" y="278" width="126" height="38" rx="3" fill="#FED7AA" stroke="#EA580C" stroke-width="1.5" />
+  <text x="680" y="301" text-anchor="middle" class="blk-title" style="font-size:10.5px;">W 常驻 18K(INT8)</text>
+  <rect x="743" y="278" width="213" height="38" rx="3" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4,3" />
+  <text x="849" y="301" text-anchor="middle" class="axis">空闲 30.5 KB</text>
+  <text x="970" y="301" class="blk-title" style="fill:#047857;">97.5 KB</text>
+
+  <!-- Scenario 3: VGG-11 Conv3 (O3 FP32 Stream-Ci vs O4 INT8 unlocks WS!) -->
+  <text x="60" y="352" class="row-title">场景 3 · VGG-11 Conv3 [256×56×56] (24.5× SRAM) → O3 FP32 Stream-Ci+DB vs O4 INT8 自动解锁 Weight-Stationary!</text>
+  <text x="60" y="368" class="row-sub">FP32 下单组权重 32×128×9×4B = 144 KB &gt; SRAM，走 Stream-Ci (Tci=8) 双向双缓冲；INT8 权重缩 4× 为 36 KB → 自动解锁 WS+DB!</text>
+
+  <!-- Bar 3a (O3 FP32 Stream-Ci): y=376, h=42 -->
+  <!-- C: 32*8*56*4 = 56KB = 392px (60..452) -->
+  <rect x="60" y="376" width="392" height="42" rx="4" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.5" />
+  <text x="256" y="396" text-anchor="middle" class="blk-title">O3 C_acc (32 × 8 × 56 × 4B = 56.0 KB)</text>
+  <text x="256" y="410" text-anchor="middle" class="blk-sub">驻留 SRAM 跨全部 16 个 Ci 段累加 (零部分和写回)</text>
+  <!-- In Ping/Pong: 2 * (8*10*58*4 = 18.1KB) -> 2 * 127 = 254px (452..706) -->
+  <rect x="452" y="376" width="127" height="42" rx="3" fill="#E0E7FF" stroke="#4F46E5" stroke-width="1.4" />
+  <text x="515" y="401" text-anchor="middle" class="blk-title" style="font-size:10.5px;">In P0 (18.1K)</text>
+  <rect x="579" y="376" width="127" height="42" rx="3" fill="#C7D2FE" stroke="#4F46E5" stroke-width="1.4" />
+  <text x="642" y="401" text-anchor="middle" class="blk-title" style="font-size:10.5px;">In P1 (18.1K)</text>
+  <!-- W Ping/Pong: 2 * (32*8*9*4 = 9KB) -> 2 * 63 = 126px (706..832) -->
+  <rect x="706" y="376" width="63" height="42" rx="3" fill="#FFEDD5" stroke="#EA580C" stroke-width="1.4" />
+  <text x="737" y="401" text-anchor="middle" class="blk-title" style="font-size:9.5px;">W0 9K</text>
+  <rect x="769" y="376" width="63" height="42" rx="3" fill="#FED7AA" stroke="#EA580C" stroke-width="1.4" />
+  <text x="800" y="401" text-anchor="middle" class="blk-title" style="font-size:9.5px;">W1 9K</text>
+  <rect x="832" y="376" width="124" height="42" rx="3" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4,3" />
+  <text x="894" y="401" text-anchor="middle" class="axis">空 17.7K</text>
+  <text x="970" y="401" class="blk-title" style="fill:#4F46E5;">110.3 KB</text>
+
+  <!-- Bar 3b (O4 INT8 WS+DB): y=426, h=42 -->
+  <!-- Tile (8,8,64,128) INT8: C=64*8*8*4=16KB (112px), In*2=2*(128*10*10*1=12.5KB=88px ea -> 176px), W=64*128*9*1=72KB (504px) -> Total 113.3KB! -->
+  <rect x="60" y="426" width="112" height="42" rx="4" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.5" />
+  <text x="116" y="446" text-anchor="middle" class="blk-title" style="font-size:10.5px;">O4 C INT32</text>
+  <text x="116" y="460" text-anchor="middle" class="blk-sub">16.0 KB</text>
+  <rect x="172" y="426" width="88" height="42" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.4" />
+  <text x="216" y="451" text-anchor="middle" class="blk-title" style="font-size:10px;">In P0 12.5K</text>
+  <rect x="260" y="426" width="88" height="42" rx="3" fill="#A7F3D0" stroke="#059669" stroke-width="1.4" />
+  <text x="304" y="451" text-anchor="middle" class="blk-title" style="font-size:10px;">In P1 12.5K</text>
+  <rect x="348" y="426" width="504" height="42" rx="3" fill="#FFEDD5" stroke="#EA580C" stroke-width="1.8" />
+  <text x="600" y="446" text-anchor="middle" class="blk-title">W 整块常驻 (64 × 128 × 3×3 × 1B = 72.0 KB · 解锁 WS!)</text>
+  <text x="600" y="460" text-anchor="middle" class="blk-sub">Ci=128 一次装完，跨 7×7=49 个空间 Tile 零权重重读!</text>
+  <rect x="852" y="426" width="104" height="42" rx="3" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4,3" />
+  <text x="904" y="451" text-anchor="middle" class="axis">空 14.7K</text>
+  <text x="970" y="451" class="blk-title" style="fill:#047857;">113.3 KB</text>
+
+  <!-- Summary note box -->
+  <rect x="60" y="534" width="1000" height="66" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3" />
+  <text x="78" y="557" class="note" style="font-weight:700;fill:#0F172A;">4D Conv2D vs 2D MatMul 内存规划核心差异（面试高分总结）：</text>
+  <text x="78" y="578" class="note">1. 累加器 C_acc 在 FP32/INT8 下均固定 4B/elem；2. 浅层大图 (Ci 小) 走 Weight-Stationary + Halo 行复用，深层大通道 (Ci 大) 走 Stream-Ci 双向双缓冲；</text>
+  <text x="78" y="594" class="note">3. INT8 量化让权重与输入切片缩小 4×，在同一 128 KiB SRAM 下直接触发「Th 扩大 3.5×」和「Stream-Ci 自动解锁为 Weight-Stationary」双重红利！</text>
+</svg>

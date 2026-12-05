@@ -24,8 +24,14 @@ if(TEST_PYTHON)
   add_test(NAME e2e-deepresmlp-benchmark
     COMMAND "${TEST_PYTHON}" -B ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_benchmark.py
       $<TARGET_FILE:mini-opt> $<TARGET_FILE:mini-npu-codegen>)
+  add_test(NAME e2e-minimobilenet-benchmark
+    COMMAND "${TEST_PYTHON}" -B ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_mobilenet_benchmark.py
+      $<TARGET_FILE:mini-opt> $<TARGET_FILE:mini-npu-codegen>)
+  add_test(NAME e2e-conv-vgg11-benchmark
+    COMMAND "${TEST_PYTHON}" -B ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_conv_benchmark.py
+      $<TARGET_FILE:mini-opt> $<TARGET_FILE:mini-npu-codegen>)
   if(DEFINED ENV{PYTHONPATH})
-    set_tests_properties(e2e-deepresmlp-benchmark PROPERTIES
+    set_tests_properties(e2e-deepresmlp-benchmark e2e-minimobilenet-benchmark e2e-conv-vgg11-benchmark PROPERTIES
       ENVIRONMENT "PYTHONPATH=$ENV{PYTHONPATH}")
   endif()
 endif()

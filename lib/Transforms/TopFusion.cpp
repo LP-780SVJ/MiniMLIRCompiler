@@ -127,19 +127,41 @@ struct FuseAddRelu : OpRewritePattern<ReluOp> {
   }
 };
 
+// Pattern 6: Conv2D(has_relu=false) + ReLU -> Conv2D(has_relu=true)
+struct FuseConvRelu : OpRewritePattern<ReluOp> {
+  FuseConvRelu(MLIRContext *ctx) : OpRewritePattern(ctx, /*benefit=*/3) {}
+
+  LogicalResult matchAndRewrite(ReluOp relu,
+                                PatternRewriter &rewriter) const override {
+    auto conv = relu.getInput().getDefiningOp<Conv2DOp>();
+    if (!conv || !conv.getResult().hasOneUse() || conv.getHasRelu())
+      return failure();
+
+    auto fused = Conv2DOp::create(
+        rewriter, relu.getLoc(), relu.getType(), conv.getInput(),
+        conv.getWeight(), conv.getBias(), conv.getStrideHAttr(),
+        conv.getStrideWAttr(), conv.getPadHAttr(), conv.getPadWAttr(),
+        rewriter.getBoolAttr(true));
+    preserveOnnxName(relu, fused);
+    rewriter.replaceOp(relu, fused.getResult());
+    rewriter.eraseOp(conv);
+    return success();
+  }
+};
+
 struct TopFusionPass final
     : PassWrapper<TopFusionPass, OperationPass<func::FuncOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TopFusionPass)
 
   StringRef getArgument() const override { return "top-fuse"; }
   StringRef getDescription() const override {
-    return "Fuse MatMul+Bias+ReLU and Add+ReLU at Graph (Top) level";
+    return "Fuse MatMul+Bias+ReLU, Conv2D+ReLU and Add+ReLU at Graph (Top) level";
   }
 
   void runOnOperation() override {
     RewritePatternSet patterns(&getContext());
     patterns.add<FuseMatMulBiasRelu, FuseMatMulBias, FuseFusedMatMulRelu,
-                 FuseMatMulRelu, FuseAddRelu>(&getContext());
+                 FuseMatMulRelu, FuseAddRelu, FuseConvRelu>(&getContext());
     if (failed(applyPatternsGreedily(getOperation(), std::move(patterns))))
       signalPassFailure();
   }

@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" width="1100" height="560">
+  <defs>
+    <style>
+      .title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 20px; font-weight: 700; fill: #0F172A; }
+      .subtitle { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 13px; fill: #475569; }
+      .lane-title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif; font-size: 14px; font-weight: 700; fill: #0F172A; }
+      .lane-sub { font-family: "SF Mono", Menlo, Monaco, sans-serif; font-size: 11px; fill: #475569; }
+      .op-title { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 11.5px; font-weight: 700; fill: #0F172A; }
+      .op-sub { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 10.5px; fill: #334155; }
+      .sync-text { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 11px; font-weight: 700; }
+      .formula { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 12px; fill: #1E293B; }
+    </style>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB" />
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626" />
+    </marker>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B" />
+    </marker>
+  </defs>
+
+  <rect width="1100" height="560" rx="16" fill="#FFFFFF" />
+  <rect x="1" y="1" width="1098" height="558" rx="15" fill="none" stroke="#E2E8F0" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="550" y="38" text-anchor="middle" class="title">双硬件队列异步双缓冲软流水时序图 (RAW 同步 + WAR 冒险门控)</text>
+  <text x="550" y="60" text-anchor="middle" class="subtitle">simulator.py 双时钟模型: dma_clock 与 compute_clock 独立推进，通过 WAIT(event_id) 与 sram_read_done[addr] 精确同步</text>
+
+  <!-- Time axis -->
+  <line x1="175" y1="90" x2="1055" y2="90" stroke="#64748B" stroke-width="1.5" marker-end="url(#arr-gray)" />
+  <text x="1038" y="82" text-anchor="end" class="lane-sub">时间轴 (Cycles →)</text>
+
+  <!-- Overlap highlight bands -->
+  <rect x="335" y="102" width="185" height="232" rx="8" fill="#ECFDF5" opacity="0.8" />
+  <text x="427" y="118" text-anchor="middle" class="sync-text" style="fill:#047857;">Overlap 窗口 1 (掩盖 k=1 DMA)</text>
+
+  <rect x="530" y="102" width="185" height="232" rx="8" fill="#ECFDF5" opacity="0.8" />
+  <text x="622" y="118" text-anchor="middle" class="sync-text" style="fill:#047857;">Overlap 窗口 2 (掩盖 k=2 DMA)</text>
+
+  <!-- Lane 1: DMA Engine -->
+  <rect x="35" y="132" width="128" height="72" rx="8" fill="#FFF7ED" stroke="#EA580C" stroke-width="1.6" />
+  <text x="99" y="162" text-anchor="middle" class="lane-title">DMA Engine</text>
+  <text x="99" y="182" text-anchor="middle" class="lane-sub">(dma_clock)</text>
+  <line x1="163" y1="168" x2="1055" y2="168" stroke="#E2E8F0" stroke-width="1.5" />
+
+  <!-- Lane 2: Compute Engine -->
+  <rect x="35" y="246" width="128" height="72" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6" />
+  <text x="99" y="276" text-anchor="middle" class="lane-title">Compute Unit</text>
+  <text x="99" y="296" text-anchor="middle" class="lane-sub">(compute_clock)</text>
+  <line x1="163" y1="282" x2="1055" y2="282" stroke="#E2E8F0" stroke-width="1.5" />
+
+  <!-- DMA Blocks -->
+  <!-- k=0 -> Bank0 (Prologue): x=175..325 -->
+  <rect x="175" y="138" width="150" height="58" rx="7" fill="#FFEDD5" stroke="#EA580C" stroke-width="1.8" />
+  <text x="250" y="161" text-anchor="middle" class="op-title">DMA_LOAD (k=0)</text>
+  <text x="250" y="179" text-anchor="middle" class="op-sub">→ Bank 0 · async ev0</text>
+
+  <!-- k=1 -> Bank1 (Overlap 1): x=335..515 -->
+  <rect x="335" y="138" width="180" height="58" rx="7" fill="#FED7AA" stroke="#EA580C" stroke-width="1.8" />
+  <text x="425" y="161" text-anchor="middle" class="op-title">DMA_LOAD (k=1)</text>
+  <text x="425" y="179" text-anchor="middle" class="op-sub">→ Bank 1 · async ev1</text>
+
+  <!-- k=2 -> Bank0 (Overlap 2, gated by WAR): x=530..710 -->
+  <rect x="530" y="138" width="180" height="58" rx="7" fill="#FFEDD5" stroke="#EA580C" stroke-width="1.8" />
+  <text x="620" y="161" text-anchor="middle" class="op-title">DMA_LOAD (k=2)</text>
+  <text x="620" y="179" text-anchor="middle" class="op-sub">→ Bank 0 · async ev2</text>
+
+  <!-- Sync DMA_STORE C: x=920..1048 -->
+  <rect x="920" y="138" width="128" height="174" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="2" />
+  <text x="984" y="208" text-anchor="middle" class="op-title">DMA_STORE</text>
+  <text x="984" y="227" text-anchor="middle" class="op-sub">同步写回 C</text>
+  <text x="984" y="245" text-anchor="middle" class="op-sub">SRAM → DRAM</text>
+  <text x="984" y="264" text-anchor="middle" class="op-sub" style="fill:#B45309;">(双队列汇合)</text>
+
+  <!-- Compute Blocks -->
+  <!-- Idle wait for k=0 -->
+  <rect x="175" y="253" width="150" height="58" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4,3" />
+  <text x="250" y="286" text-anchor="middle" class="op-sub" style="fill:#94A3B8;">等待 Prologue ev0</text>
+
+  <!-- MATMUL k=0 (reads Bank0): x=335..515 -->
+  <rect x="335" y="253" width="180" height="58" rx="7" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.8" />
+  <text x="425" y="276" text-anchor="middle" class="op-title">MATMUL_TILE (k=0)</text>
+  <text x="425" y="294" text-anchor="middle" class="op-sub">读 Bank 0 → 累加 C</text>
+
+  <!-- MATMUL k=1 (reads Bank1): x=530..710 -->
+  <rect x="530" y="253" width="180" height="58" rx="7" fill="#BFDBFE" stroke="#2563EB" stroke-width="1.8" />
+  <text x="620" y="276" text-anchor="middle" class="op-title">MATMUL_TILE (k=1)</text>
+  <text x="620" y="294" text-anchor="middle" class="op-sub">读 Bank 1 → 累加 C</text>
+
+  <!-- MATMUL k=2 (reads Bank0, last_k epilogue): x=725..908 -->
+  <rect x="725" y="253" width="183" height="58" rx="7" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.8" />
+  <text x="816" y="276" text-anchor="middle" class="op-title">MATMUL_TILE (k=2)</text>
+  <text x="816" y="294" text-anchor="middle" class="op-sub">读 Bank 0 + Epilogue</text>
+
+  <!-- RAW Sync Arrows: WAIT(ev0), WAIT(ev1), WAIT(ev2) -->
+  <path d="M 325 196 L 335 250" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#arr-blue)" />
+  <text x="303" y="228" text-anchor="end" class="sync-text" style="fill:#2563EB;">WAIT(ev0)</text>
+
+  <path d="M 515 196 L 528 250" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#arr-blue)" />
+  <text x="498" y="228" text-anchor="end" class="sync-text" style="fill:#2563EB;">WAIT(ev1)</text>
+
+  <path d="M 710 196 L 723 250" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#arr-blue)" />
+  <text x="728" y="228" text-anchor="start" class="sync-text" style="fill:#2563EB;">WAIT(ev2)</text>
+
+  <!-- WAR Hazard Arrow: MATMUL k=0 finished Bank0 -> DMA k=2 can write Bank0 -->
+  <path d="M 515 253 C 518 220, 526 218, 530 198" fill="none" stroke="#DC2626" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#arr-red)" />
+  <rect x="535" y="210" width="160" height="24" rx="5" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.2" />
+  <text x="615" y="226" text-anchor="middle" class="sync-text" style="fill:#DC2626;">WAR 门控: Bank0 读完</text>
+
+  <!-- Sync store arrow -->
+  <line x1="908" y1="282" x2="917" y2="282" stroke="#D97706" stroke-width="2" marker-end="url(#arr-gray)" />
+
+  <!-- Formula & Explanation Box -->
+  <rect x="35" y="358" width="1025" height="176" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.4" />
+  <text x="58" y="386" class="lane-title">周期模型核心规则 (simulator.py · L61-L238)</text>
+
+  <text x="58" y="414" class="formula" style="font-size:11.5px;">1. 单条 DMA 周期:      cyc_dma  = 32 + ceil(nbytes / 32)                    [16 GB/s @ 500 MHz = 32 B/cyc]</text>
+  <text x="58" y="438" class="formula" style="font-size:11.5px;">2. 单条 MatMul 周期:   cyc_mm   = 16 + ceil(m * n * k / MACs_per_cycle)     [FP32: 256 · INT8: 1024 MACs/cyc]</text>
+  <text x="58" y="462" class="formula" style="font-size:11.5px;">3. RAW 同步 (WAIT):    compute_clock = max(compute_clock, event_ready[ev])  [保证数据写完再算]</text>
+  <text x="58" y="486" class="formula" style="font-size:11.5px;">4. WAR 冒险保护:       dma_start = max(dma_clock, sram_read_done[addr])     [保证旧块读完再覆写 Bank 0/1]</text>
+  <text x="58" y="510" class="formula" style="font-size:11.5px;">5. 掩盖率与算力利用:   Overlap% = (DMA + Comp - Total) / DMA · MAC_Util% = Ideal_MAC / max(dma_clk, comp_clk)</text>
+</svg>

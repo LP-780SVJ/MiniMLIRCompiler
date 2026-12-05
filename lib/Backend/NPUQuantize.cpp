@@ -9,11 +9,16 @@
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringMap.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Path.h"
+#include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <string>
 
 using namespace mlir;
 using namespace mlir::npu;
@@ -50,7 +55,7 @@ static RankedTensorType toI8Tensor(Type ty) {
                                IntegerType::get(rty.getContext(), 8));
 }
 
-// Quantize a static FP32 weight constant to symmetric INT8, returning (newVal, scale).
+// Quantize a static inline FP32 weight constant to symmetric INT8.
 static std::pair<Value, float> quantizeWeightConst(arith::ConstantOp cst,
                                                    OpBuilder &builder) {
   auto dense = cast<DenseFPElementsAttr>(cst.getValue());
@@ -77,6 +82,42 @@ static std::pair<Value, float> quantizeWeightConst(arith::ConstantOp cst,
   return {qCst.getResult(), scale};
 }
 
+// Quantize an external FP32 WeightOp into an external INT8 binary buffer.
+static std::pair<Value, float> quantizeExternalWeight(WeightOp wOp,
+                                                      StringRef rawBuf,
+                                                      std::string &outBin,
+                                                      OpBuilder &builder) {
+  int64_t off = wOp.getFileOffset();
+  int64_t sz = wOp.getSizeBytes();
+  int64_t numElems = sz / 4;
+  const char *src = rawBuf.data() + off;
+
+  float maxAbs = 0.0f;
+  for (int64_t i = 0; i < numElems; ++i) {
+    float v;
+    std::memcpy(&v, src + i * 4, 4);
+    maxAbs = std::max(maxAbs, std::fabs(v));
+  }
+  float scale = std::max(maxAbs / 127.0f, 1e-8f);
+
+  int64_t newOff = static_cast<int64_t>(outBin.size());
+  outBin.reserve(outBin.size() + static_cast<size_t>(numElems));
+  for (int64_t i = 0; i < numElems; ++i) {
+    float v;
+    std::memcpy(&v, src + i * 4, 4);
+    float q = std::clamp(std::round(v / scale), -127.0f, 127.0f);
+    outBin.push_back(static_cast<char>(static_cast<int8_t>(q)));
+  }
+
+  auto i8Ty = toI8Tensor(wOp.getType());
+  OpBuilder::InsertionGuard guard(builder);
+  builder.setInsertionPoint(wOp);
+  auto qW = WeightOp::create(builder, wOp.getLoc(), i8Ty, newOff, numElems);
+  if (auto name = wOp->getAttr("onnx.name"))
+    qW->setAttr("onnx.name", name);
+  return {qW.getResult(), scale};
+}
+
 struct NPUQuantizePass final
     : PassWrapper<NPUQuantizePass, OperationPass<func::FuncOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(NPUQuantizePass)
@@ -92,6 +133,9 @@ struct NPUQuantizePass final
 
   Option<std::string> calib{*this, "calib",
                             llvm::cl::desc("Path to calibration scales JSON")};
+  Option<std::string> qweights{
+      *this, "qweights",
+      llvm::cl::desc("Optional output binary path for quantized external weights")};
 
   void runOnOperation() override {
     auto scalesOrErr = loadCalibScales(calib.getValue());
@@ -104,6 +148,24 @@ struct NPUQuantizePass final
     func::FuncOp func = getOperation();
     Block &block = func.front();
     OpBuilder builder(&getContext());
+
+    // Load external FP32 weights file if present.
+    std::unique_ptr<llvm::MemoryBuffer> extWeightsBuf;
+    StringRef extRaw;
+    std::string extOutBin;
+    bool hasExternalWeights = false;
+    if (auto wfAttr = func->getAttrOfType<StringAttr>("npu.weights_file")) {
+      auto bufOrErr = llvm::MemoryBuffer::getFile(wfAttr.getValue());
+      if (!bufOrErr) {
+        func.emitError() << "cannot read external weights file: "
+                         << wfAttr.getValue();
+        signalPassFailure();
+        return;
+      }
+      extWeightsBuf = std::move(*bufOrErr);
+      extRaw = extWeightsBuf->getBuffer();
+      hasExternalWeights = true;
+    }
 
     llvm::DenseMap<Value, Value> qValue;
     llvm::DenseMap<Value, float> qScale;
@@ -149,24 +211,33 @@ struct NPUQuantizePass final
       ops.push_back(&op);
 
     SmallVector<Operation *> toErase;
+    SmallVector<WeightOp> remainingFp32Weights;
+
+    auto quantizeWeightOperand = [&](Value wVal) -> std::pair<Value, float> {
+      if (auto cst = wVal.getDefiningOp<arith::ConstantOp>()) {
+        auto res = quantizeWeightConst(cst, builder);
+        toErase.push_back(cst);
+        return res;
+      }
+      if (auto wOp = wVal.getDefiningOp<WeightOp>()) {
+        auto res = quantizeExternalWeight(wOp, extRaw, extOutBin, builder);
+        toErase.push_back(wOp);
+        return res;
+      }
+      if (qValue.count(wVal))
+        return {qValue[wVal], qScale[wVal]};
+      return {Value(), 1.0f};
+    };
+
     for (Operation *op : ops) {
       if (auto mm = dyn_cast<MatMulOp>(op)) {
         if (!qValue.count(mm.getLhs()))
           continue;
         Value qLhs = qValue[mm.getLhs()];
         float sLhs = qScale[mm.getLhs()];
-
-        Value qRhs;
-        float sRhs = 1.0f;
-        if (auto cst = mm.getRhs().getDefiningOp<arith::ConstantOp>()) {
-          std::tie(qRhs, sRhs) = quantizeWeightConst(cst, builder);
-          toErase.push_back(cst);
-        } else if (qValue.count(mm.getRhs())) {
-          qRhs = qValue[mm.getRhs()];
-          sRhs = qScale[mm.getRhs()];
-        } else {
+        auto [qRhs, sRhs] = quantizeWeightOperand(mm.getRhs());
+        if (!qRhs)
           continue;
-        }
 
         float sOut = lookupScale(mm);
         builder.setInsertionPoint(mm);
@@ -181,13 +252,52 @@ struct NPUQuantizePass final
         qValue[mm.getResult()] = qMM.getResult();
         qScale[mm.getResult()] = sOut;
         toErase.push_back(mm);
+      } else if (auto conv = dyn_cast<Conv2DOp>(op)) {
+        if (!qValue.count(conv.getInput()))
+          continue;
+        Value qIn = qValue[conv.getInput()];
+        float sIn = qScale[conv.getInput()];
+        auto [qW, sW] = quantizeWeightOperand(conv.getWeight());
+        if (!qW)
+          continue;
+
+        float sOut = lookupScale(conv);
+        builder.setInsertionPoint(conv);
+        auto qConv = Conv2DOp::create(
+            builder, conv.getLoc(), toI8Tensor(conv.getType()), qIn, qW,
+            conv.getBias(), conv.getStrideHAttr(), conv.getStrideWAttr(),
+            conv.getPadHAttr(), conv.getPadWAttr(), conv.getHasReluAttr(),
+            builder.getF32FloatAttr(sIn), builder.getF32FloatAttr(sW),
+            builder.getF32FloatAttr(sOut), conv.getTileHAttr(),
+            conv.getTileWAttr(), conv.getTileCoAttr(), conv.getTileCiAttr(),
+            conv.getReuseModeAttr());
+        if (auto name = conv->getAttr("onnx.name"))
+          qConv->setAttr("onnx.name", name);
+        qValue[conv.getResult()] = qConv.getResult();
+        qScale[conv.getResult()] = sOut;
+        toErase.push_back(conv);
+      } else if (auto pool = dyn_cast<MaxPool2DOp>(op)) {
+        if (!qValue.count(pool.getInput()))
+          continue;
+        Value qIn = qValue[pool.getInput()];
+        float sIn = qScale[pool.getInput()];
+        builder.setInsertionPoint(pool);
+        auto qPool = MaxPool2DOp::create(
+            builder, pool.getLoc(), toI8Tensor(pool.getType()), qIn,
+            pool.getKernelHAttr(), pool.getKernelWAttr(), pool.getStrideHAttr(),
+            pool.getStrideWAttr(), pool.getPadHAttr(), pool.getPadWAttr(),
+            pool.getTileHAttr(), pool.getTileWAttr(), pool.getTileCAttr());
+        if (auto name = pool->getAttr("onnx.name"))
+          qPool->setAttr("onnx.name", name);
+        qValue[pool.getResult()] = qPool.getResult();
+        qScale[pool.getResult()] = sIn; // MaxPool preserves symmetric scale.
+        toErase.push_back(pool);
       } else if (auto add = dyn_cast<AddOp>(op)) {
         if (!qValue.count(add.getLhs()))
           continue;
         Value qLhs = qValue[add.getLhs()];
         float sLhs = qScale[add.getLhs()];
 
-        // 1D bias stays FP32; 2D residual operand uses its quantized INT8 value.
         Value qRhs = add.getRhs();
         float sRhs = 1.0f;
         if (qValue.count(add.getRhs())) {
@@ -240,10 +350,44 @@ struct NPUQuantizePass final
       }
     }
 
-    // Erase replaced FP32 ops in reverse order so uses are gone first.
     for (auto it = toErase.rbegin(); it != toErase.rend(); ++it) {
       if ((*it)->use_empty())
         (*it)->erase();
+    }
+
+    // If external weights were quantized, also copy any remaining FP32 biases
+    // stored as external WeightOps into the new combined binary and update path.
+    if (hasExternalWeights && !extOutBin.empty()) {
+      for (Operation &op : block) {
+        if (auto wOp = dyn_cast<WeightOp>(&op)) {
+          if (cast<RankedTensorType>(wOp.getType()).getElementType().isF32()) {
+            int64_t oldOff = wOp.getFileOffset();
+            int64_t sz = wOp.getSizeBytes();
+            int64_t newOff = static_cast<int64_t>(extOutBin.size());
+            extOutBin.append(extRaw.data() + oldOff, static_cast<size_t>(sz));
+            wOp.setFileOffsetAttr(builder.getI64IntegerAttr(newOff));
+          }
+        }
+      }
+
+      std::string outPath = qweights.getValue();
+      if (outPath.empty()) {
+        SmallString<256> p(
+            func->getAttrOfType<StringAttr>("npu.weights_file").getValue());
+        llvm::sys::path::remove_filename(p);
+        llvm::sys::path::append(p, "weights_i8.bin");
+        outPath = std::string(p.str());
+      }
+      std::error_code ec;
+      llvm::raw_fd_ostream os(outPath, ec, llvm::sys::fs::OF_None);
+      if (ec) {
+        func.emitError() << "cannot write quantized weights " << outPath << ": "
+                         << ec.message();
+        signalPassFailure();
+        return;
+      }
+      os << extOutBin;
+      func->setAttr("npu.weights_file", builder.getStringAttr(outPath));
     }
   }
 };

@@ -93,6 +93,54 @@ struct LowerRelu : OpConversionPattern<top::ReluOp> {
   }
 };
 
+struct LowerWeight : OpConversionPattern<top::WeightOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult matchAndRewrite(top::WeightOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    auto res = npu::WeightOp::create(rewriter, op.getLoc(), op.getType(),
+                                     op.getFileOffsetAttr(),
+                                     op.getSizeBytesAttr());
+    copyOnnxName(op, res);
+    rewriter.replaceOp(op, res.getResult());
+    return success();
+  }
+};
+
+struct LowerConv2D : OpConversionPattern<top::Conv2DOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult matchAndRewrite(top::Conv2DOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    auto res = npu::Conv2DOp::create(
+        rewriter, op.getLoc(), op.getType(), adaptor.getInput(),
+        adaptor.getWeight(), adaptor.getBias(), op.getStrideHAttr(),
+        op.getStrideWAttr(), op.getPadHAttr(), op.getPadWAttr(),
+        op.getHasReluAttr(), rewriter.getF32FloatAttr(1.0f),
+        rewriter.getF32FloatAttr(1.0f), rewriter.getF32FloatAttr(1.0f),
+        rewriter.getI64IntegerAttr(0), rewriter.getI64IntegerAttr(0),
+        rewriter.getI64IntegerAttr(0), rewriter.getI64IntegerAttr(0),
+        rewriter.getStringAttr("none"));
+    copyOnnxName(op, res);
+    rewriter.replaceOp(op, res.getResult());
+    return success();
+  }
+};
+
+struct LowerMaxPool2D : OpConversionPattern<top::MaxPool2DOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult matchAndRewrite(top::MaxPool2DOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    auto res = npu::MaxPool2DOp::create(
+        rewriter, op.getLoc(), op.getType(), adaptor.getInput(),
+        op.getKernelHAttr(), op.getKernelWAttr(), op.getStrideHAttr(),
+        op.getStrideWAttr(), op.getPadHAttr(), op.getPadWAttr(),
+        rewriter.getI64IntegerAttr(0), rewriter.getI64IntegerAttr(0),
+        rewriter.getI64IntegerAttr(0));
+    copyOnnxName(op, res);
+    rewriter.replaceOp(op, res.getResult());
+    return success();
+  }
+};
+
 struct TopToNPUPass final
     : PassWrapper<TopToNPUPass, OperationPass<ModuleOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TopToNPUPass)
@@ -115,9 +163,20 @@ struct TopToNPUPass final
 
     RewritePatternSet patterns(&getContext());
     patterns.add<LowerMatMul, LowerFusedMatMul, LowerAdd, LowerFusedAddRelu,
-                 LowerRelu>(&getContext());
-    if (failed(applyFullConversion(getOperation(), target, std::move(patterns))))
+                 LowerRelu, LowerWeight, LowerConv2D, LowerMaxPool2D>(
+        &getContext());
+    if (failed(applyFullConversion(getOperation(), target, std::move(patterns)))) {
       signalPassFailure();
+      return;
+    }
+
+    // Propagate external weights file attribute from top -> npu.
+    getOperation().walk([](func::FuncOp f) {
+      if (auto wf = f->getAttr("top.weights_file")) {
+        f->setAttr("npu.weights_file", wf);
+        f->removeAttr("top.weights_file");
+      }
+    });
   }
 };
 

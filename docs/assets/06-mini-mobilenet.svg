@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 1050" width="1160" height="1050">
+  <defs>
+    <style>
+      .title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 20px; font-weight: 700; fill: #0F172A; }
+      .subtitle { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 13px; fill: #475569; }
+      .grp-title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif; font-size: 12px; font-weight: 700; }
+      .node-title { font-family: -apple-system, "PingFang SC", "SF Mono", monospace; font-size: 13px; font-weight: 700; fill: #0F172A; }
+      .node-sub { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 10.8px; fill: #334155; }
+      .badge { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 10px; font-weight: 700; fill: #FFFFFF; }
+      .tag-text { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 10.8px; font-weight: 700; }
+      .note { font-family: -apple-system, "PingFang SC", "SF Mono", sans-serif; font-size: 11.8px; fill: #334155; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+    </marker>
+    <marker id="arr-skip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED" />
+    </marker>
+    <filter id="sh" x="-3%" y="-4%" width="106%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0F172A" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <rect width="1160" height="1050" rx="16" fill="#FFFFFF" />
+  <rect x="1" y="1" width="1158" height="1048" rx="15" fill="none" stroke="#E2E8F0" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="580" y="36" text-anchor="middle" class="title">MiniMobileNet 倒残差网络拓扑与 SRAM 溢出/分块图 (21 ONNX 节点 → 9 Fused Ops)</text>
+  <text x="580" y="57" text-anchor="middle" class="subtitle">MobileNetV2 32×32 特征图 (M = 1024) · 276.8M MACs · 峰值激活 2.0 MiB (16.0× SRAM) · 总 Tile 67,584 → 1,056 (64×) · 加速 26.00×</text>
+
+  <!-- Column headers -->
+  <text x="445" y="84" text-anchor="middle" class="tag-text" style="fill:#1D4ED8;">倒残差瓶颈主干 (1×1 Expand → 1×1 Project + Residual Skip)</text>
+  <text x="935" y="84" text-anchor="middle" class="tag-text" style="fill:#047857;">三维分块网格 (M×N×K) 与 FP32 → INT8 策略</text>
+
+  <!-- Input X -->
+  <g filter="url(#sh)">
+    <rect x="235" y="94" width="420" height="44" rx="10" fill="#F8FAFC" stroke="#64748B" stroke-width="1.8" />
+    <text x="445" y="114" text-anchor="middle" class="node-title">Input Feature Map X : [1024, 64] (32×32×64)</text>
+    <text x="445" y="130" text-anchor="middle" class="node-sub">256.0 KiB (2.0× SRAM) · 入口即超片上 SRAM，强制沿 M 切 16 条带</text>
+  </g>
+  <rect x="745" y="99" width="380" height="34" rx="8" fill="#F8FAFC" stroke="#CBD5E1" />
+  <text x="935" y="120" text-anchor="middle" class="node-sub">O4 入口插 npu.quantize (16×1 = 16 个 64×64 Vec Tile)</text>
+
+  <line x1="445" y1="138" x2="445" y2="160" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- BLOCK 1 Container -->
+  <rect x="165" y="162" width="555" height="222" rx="12" fill="#F8FAFC" stroke="#93C5FD" stroke-width="1.4" />
+  <text x="180" y="180" class="grp-title" style="fill:#1D4ED8;">BLOCK 1 · Inverted Residual Bottleneck (64 → 256 → 64 + Skip)</text>
+
+  <!-- B1 Expand -->
+  <g filter="url(#sh)">
+    <rect x="182" y="189" width="522" height="52" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.7" />
+    <rect x="192" y="197" width="96" height="18" rx="9" fill="#2563EB" />
+    <text x="240" y="209" text-anchor="middle" class="badge">Expand 1×1</text>
+    <text x="452" y="210" text-anchor="middle" class="node-title">b1_exp : [1024, 64] × [64, 256] + Bias + ReLU</text>
+    <text x="443" y="231" text-anchor="middle" class="node-sub">输出 b1_exp_out : [1024, 256] · 1.0 MiB (8.0× SRAM)</text>
+  </g>
+  <rect x="745" y="191" width="380" height="48" rx="8" fill="#ECFDF5" stroke="#10B981" stroke-width="1.4" />
+  <text x="935" y="210" text-anchor="middle" class="tag-text" style="fill:#047857;">Grid (16×4×1) · 4,096 → 64 Tiles · Act 2.0× SRAM</text>
+  <text x="935" y="229" text-anchor="middle" class="node-sub">O3: Pin-A(4x)  |  O4: Pin-A(4x)  (A 条带跨 4 N-Tile 复用)</text>
+
+  <line x1="445" y1="241" x2="445" y2="257" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)" />
+
+  <!-- B1 Project -->
+  <g filter="url(#sh)">
+    <rect x="182" y="260" width="522" height="52" rx="9" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.7" />
+    <rect x="192" y="268" width="96" height="18" rx="9" fill="#3B82F6" />
+    <text x="240" y="280" text-anchor="middle" class="badge">Project 1×1</text>
+    <text x="452" y="281" text-anchor="middle" class="node-title">b1_proj : [1024, 256] × [256, 64] + Bias (Linear)</text>
+    <text x="443" y="302" text-anchor="middle" class="node-sub">输入 1.0 MiB (8× SRAM) → 输出 b1_proj_out : [1024, 64] · 256 KiB</text>
+  </g>
+  <rect x="745" y="262" width="380" height="48" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.4" />
+  <text x="935" y="281" text-anchor="middle" class="tag-text" style="fill:#334155;">Grid (16×1×4) · 4,096 → 64 Tiles · Act 8.0× SRAM</text>
+  <text x="935" y="300" text-anchor="middle" class="node-sub">O3/O4: Stream-DB(K=4)  (numN=1, K=4 双缓冲掩盖 DMA)</text>
+
+  <line x1="445" y1="312" x2="445" y2="326" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)" />
+
+  <!-- B1 ResAdd -->
+  <g filter="url(#sh)">
+    <rect x="182" y="329" width="522" height="44" rx="9" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.8" />
+    <rect x="192" y="338" width="108" height="18" rx="9" fill="#7C3AED" />
+    <text x="246" y="350" text-anchor="middle" class="badge">fused_add_relu</text>
+    <text x="310" y="351" text-anchor="start" class="node-title" style="font-size:12.2px;">b1_res : Add(b1_proj_out, X) + ReLU → b1_out [1024, 64]</text>
+    <text x="462" y="366" text-anchor="middle" class="node-sub">双输入共 512 KiB (4× SRAM) · 16 个 64×64 Vec Tile</text>
+  </g>
+  <rect x="745" y="333" width="380" height="36" rx="8" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.3" />
+  <text x="935" y="355" text-anchor="middle" class="node-sub">TopFusion 消除 256 KiB b1_res_add 中间 DRAM 往返</text>
+
+  <!-- Skip 1: X -> b1_res -->
+  <path d="M 235 116 L 90 116 L 90 351 L 177 351" fill="none" stroke="#7C3AED" stroke-width="2.2" stroke-dasharray="7,4" marker-end="url(#arr-skip)" />
+  <rect x="30" y="212" width="120" height="42" rx="8" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.3" />
+  <text x="90" y="230" text-anchor="middle" class="tag-text" style="fill:#6D28D9;">Skip 1 (X)</text>
+  <text x="90" y="246" text-anchor="middle" class="node-sub">256 KiB (2×)</text>
+
+  <line x1="445" y1="384" x2="445" y2="404" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- BLOCK 2 Container -->
+  <rect x="165" y="406" width="555" height="154" rx="12" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.5" />
+  <text x="180" y="424" class="grp-title" style="fill:#B45309;">BLOCK 2 · Channel Expansion Bottleneck (64 → 512 → 128 · 峰值 16× SRAM)</text>
+
+  <!-- B2 Expand -->
+  <g filter="url(#sh)">
+    <rect x="182" y="433" width="522" height="52" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.7" />
+    <rect x="192" y="441" width="96" height="18" rx="9" fill="#2563EB" />
+    <text x="240" y="453" text-anchor="middle" class="badge">Expand 1×1</text>
+    <text x="452" y="454" text-anchor="middle" class="node-title">b2_exp : [1024, 64] × [64, 512] + Bias + ReLU</text>
+    <text x="443" y="475" text-anchor="middle" class="node-sub" style="fill:#DC2626;font-weight:700;">输出 b2_exp_out : [1024, 512] · 2.0 MiB (16.0× SRAM 峰值!)</text>
+  </g>
+  <rect x="745" y="435" width="380" height="48" rx="8" fill="#ECFDF5" stroke="#10B981" stroke-width="1.4" />
+  <text x="935" y="454" text-anchor="middle" class="tag-text" style="fill:#047857;">Grid (16×8×1) · 8,192 → 128 Tiles · Act 2.0× SRAM</text>
+  <text x="935" y="473" text-anchor="middle" class="node-sub">O3: Pin-A(8x)  |  O4: Pin-A(8x)  (输入 DRAM 访存直降 8×!)</text>
+
+  <line x1="445" y1="485" x2="445" y2="499" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)" />
+
+  <!-- B2 Project -->
+  <g filter="url(#sh)">
+    <rect x="182" y="502" width="522" height="52" rx="9" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8" />
+    <rect x="192" y="510" width="96" height="18" rx="9" fill="#DC2626" />
+    <text x="240" y="522" text-anchor="middle" class="badge">16× SRAM!</text>
+    <text x="452" y="523" text-anchor="middle" class="node-title">b2_proj : [1024, 512] × [512, 128] + Bias + ReLU</text>
+    <text x="443" y="544" text-anchor="middle" class="node-sub">输入 2.0 MiB → 输出 b2_out : [1024, 128] · 512 KiB (4× SRAM · 2 uses)</text>
+  </g>
+  <rect x="745" y="504" width="380" height="48" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" />
+  <text x="935" y="523" text-anchor="middle" class="tag-text" style="fill:#B45309;">Grid (16×2×8) · 16,384 → 256 Tiles · 16.0× SRAM</text>
+  <text x="935" y="542" text-anchor="middle" class="node-sub" style="font-weight:700;fill:#B45309;">O3: Stream-DB(K=8) → O4 INT8 解锁 Pin-A(2x)+DB!</text>
+
+  <line x1="445" y1="560" x2="445" y2="580" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- BLOCK 3 Container -->
+  <rect x="165" y="582" width="555" height="222" rx="12" fill="#F8FAFC" stroke="#93C5FD" stroke-width="1.4" />
+  <text x="180" y="600" class="grp-title" style="fill:#1D4ED8;">BLOCK 3 · High-Channel Inverted Residual (128 → 512 → 128 + Skip)</text>
+
+  <!-- B3 Expand -->
+  <g filter="url(#sh)">
+    <rect x="182" y="609" width="522" height="52" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.7" />
+    <rect x="192" y="617" width="96" height="18" rx="9" fill="#2563EB" />
+    <text x="240" y="629" text-anchor="middle" class="badge">Expand 1×1</text>
+    <text x="452" y="630" text-anchor="middle" class="node-title">b3_exp : [1024, 128] × [128, 512] + Bias + ReLU</text>
+    <text x="443" y="651" text-anchor="middle" class="node-sub" style="fill:#DC2626;font-weight:700;">输出 b3_exp_out : [1024, 512] · 2.0 MiB (16.0× SRAM 峰值!)</text>
+  </g>
+  <rect x="745" y="611" width="380" height="48" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.7" />
+  <text x="935" y="630" text-anchor="middle" class="tag-text" style="fill:#047857;">Grid (16×8×2) · 16,384 → 256 Tiles · 4.0× SRAM</text>
+  <text x="935" y="649" text-anchor="middle" class="node-sub" style="font-weight:700;fill:#047857;">O3/O4: Pin-A(8x)+DB 同时生效! (SRAM 80.2 KB)</text>
+
+  <line x1="445" y1="661" x2="445" y2="675" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)" />
+
+  <!-- B3 Project -->
+  <g filter="url(#sh)">
+    <rect x="182" y="678" width="522" height="52" rx="9" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8" />
+    <rect x="192" y="686" width="96" height="18" rx="9" fill="#DC2626" />
+    <text x="240" y="698" text-anchor="middle" class="badge">16× SRAM!</text>
+    <text x="452" y="699" text-anchor="middle" class="node-title">b3_proj : [1024, 512] × [512, 128] + Bias (Linear)</text>
+    <text x="443" y="720" text-anchor="middle" class="node-sub">输入 2.0 MiB → 输出 b3_proj_out : [1024, 128] · 512 KiB (4× SRAM)</text>
+  </g>
+  <rect x="745" y="680" width="380" height="48" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" />
+  <text x="935" y="699" text-anchor="middle" class="tag-text" style="fill:#B45309;">Grid (16×2×8) · 16,384 → 256 Tiles · 16.0× SRAM</text>
+  <text x="935" y="718" text-anchor="middle" class="node-sub" style="font-weight:700;fill:#B45309;">O3: Stream-DB(K=8) → O4 INT8 解锁 Pin-A(2x)+DB!</text>
+
+  <line x1="445" y1="730" x2="445" y2="744" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)" />
+
+  <!-- B3 ResAdd -->
+  <g filter="url(#sh)">
+    <rect x="182" y="747" width="522" height="44" rx="9" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.8" />
+    <rect x="192" y="756" width="108" height="18" rx="9" fill="#7C3AED" />
+    <text x="246" y="768" text-anchor="middle" class="badge">fused_add_relu</text>
+    <text x="310" y="769" text-anchor="start" class="node-title" style="font-size:12.2px;">b3_res : Add(b3_proj_out, b2_out) + ReLU → b3_out</text>
+    <text x="462" y="784" text-anchor="middle" class="node-sub">双输入共 1.0 MiB (8× SRAM) · 32 个 64×64 Vec Tile</text>
+  </g>
+  <rect x="745" y="751" width="380" height="36" rx="8" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.3" />
+  <text x="935" y="773" text-anchor="middle" class="node-sub">TopFusion 消除 512 KiB b3_res_add 中间 DRAM 往返</text>
+
+  <!-- Skip 2: b2_out -> b3_res -->
+  <path d="M 182 528 L 90 528 L 90 769 L 177 769" fill="none" stroke="#7C3AED" stroke-width="2.2" stroke-dasharray="7,4" marker-end="url(#arr-skip)" />
+  <rect x="24" y="625" width="132" height="44" rx="8" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.3" />
+  <text x="90" y="644" text-anchor="middle" class="tag-text" style="fill:#6D28D9;">Skip 2 (b2_out)</text>
+  <text x="90" y="660" text-anchor="middle" class="node-sub">512 KiB (4× SRAM)</text>
+
+  <line x1="445" y1="804" x2="445" y2="824" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)" />
+
+  <!-- Head -->
+  <g filter="url(#sh)">
+    <rect x="182" y="827" width="522" height="52" rx="9" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.8" />
+    <rect x="192" y="835" width="96" height="18" rx="9" fill="#3B82F6" />
+    <text x="240" y="847" text-anchor="middle" class="badge">Head 1×1</text>
+    <text x="452" y="848" text-anchor="middle" class="node-title">head : [1024, 128] × [128, 64] + Bias</text>
+    <text x="443" y="869" text-anchor="middle" class="node-sub">稠密特征/分类头输出 Y : tensor&lt;1024×64xf32&gt; · 256.0 KiB</text>
+  </g>
+  <rect x="745" y="829" width="380" height="48" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.4" />
+  <text x="935" y="848" text-anchor="middle" class="tag-text" style="fill:#334155;">Grid (16×1×2) · 2,048 → 32 Tiles · 4.0× SRAM</text>
+  <text x="935" y="867" text-anchor="middle" class="node-sub">Stream-DB(K=2) · O4 出口插 npu.dequantize</text>
+
+  <!-- Summary Footer -->
+  <rect x="30" y="902" width="1095" height="122" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.4" />
+  <text x="52" y="927" class="node-title">MiniMobileNet 编译与 Tiling 亮点总结（零 C++ 改动，充分榨干 128 KiB SRAM 分块策略）</text>
+  <text x="52" y="950" class="note">1. 为什么等价于 MobileNetV2 核心瓶颈：MobileNetV2 85%~95% 算力集中在 1×1 Expand/Project 逐点卷积，空间展平后严格等价于大 M (= H×W) 2D MatMul。</text>
+  <text x="52" y="971" class="note">2. 16× SRAM 强压：b2_exp_out / b3_exp_out 达 2.0 MiB，迫使所有层在 M/N/K 全三维切块；O0→O2 Tile 数从 67,584 骤降至 1,056（64×），DRAM 从 170.7 MB → 36.7 MB。</text>
+  <text x="52" y="992" class="note">3. 策略自动跃迁：Expand 层命中 Pin-A(4x/8x)；Project 512 通道层 FP32 自动退化为 Stream-DB(80.2 KB)，量化到 INT8 后自动解锁 Pin-A(2x)+DB (56.2 KB)！</text>
+  <text x="52" y="1013" class="note">4. 端到端闭环：O0→O4 总加速 26.00×，DRAM 降 19.2× (170.7 MB → 8.9 MB)，全级别 SRAM 严控 ≤ 80.2 KiB，INT8 精度 cos = 0.99921、top1 = 95%。</text>
+</svg>

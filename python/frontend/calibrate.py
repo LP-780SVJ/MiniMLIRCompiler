@@ -1,13 +1,21 @@
-"""Run ONNX Runtime CPU for golden reference outputs and INT8 calibration scales."""
+"""Run ONNX Runtime CPU for golden reference outputs, INT8 calibration scales, and latency timing."""
 
 import argparse
 import copy
 import json
+import time
 from pathlib import Path
 
 import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
+
+
+def _node_ints(node, name: str, default: list[int]) -> list[int]:
+    for a in node.attribute:
+        if a.name == name:
+            return list(a.ints)
+    return list(default)
 
 
 def _run_numpy_fallback(model: onnx.ModelProto, inputs: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
@@ -21,9 +29,54 @@ def _run_numpy_fallback(model: onnx.ModelProto, inputs: dict[str, np.ndarray]) -
             env[node.output[0]] = env[node.input[0]] + env[node.input[1]]
         elif node.op_type == "Relu":
             env[node.output[0]] = np.maximum(env[node.input[0]], 0.0)
+        elif node.op_type == "Conv":
+            x = env[node.input[0]]
+            w = env[node.input[1]]
+            b = env[node.input[2]] if len(node.input) >= 3 and node.input[2] else None
+            sh, sw = _node_ints(node, "strides", [1, 1])[:2]
+            pt, pl, pb, pr = _node_ints(node, "pads", [0, 0, 0, 0])[:4]
+            if pt or pb or pl or pr:
+                x = np.pad(x, ((0, 0), (0, 0), (pt, pb), (pl, pr)), mode="constant")
+            n, ci, _, _ = x.shape
+            co, _, kh, kw = w.shape
+            win = np.lib.stride_tricks.sliding_window_view(x, (kh, kw), axis=(2, 3))[:, :, ::sh, ::sw, :, :]
+            ho, wo = win.shape[2], win.shape[3]
+            col = win.transpose(0, 1, 4, 5, 2, 3).reshape(n, ci * kh * kw, ho * wo)
+            out = (w.reshape(co, ci * kh * kw) @ col[0]).reshape(1, co, ho, wo)
+            if b is not None:
+                out = out + b.reshape(1, co, 1, 1)
+            env[node.output[0]] = out.astype(np.float32)
+        elif node.op_type == "MaxPool":
+            x = env[node.input[0]]
+            kh, kw = _node_ints(node, "kernel_shape", [2, 2])[:2]
+            sh, sw = _node_ints(node, "strides", [kh, kw])[:2]
+            win = np.lib.stride_tricks.sliding_window_view(x, (kh, kw), axis=(2, 3))[:, :, ::sh, ::sw, :, :]
+            env[node.output[0]] = win.max(axis=(-2, -1)).astype(np.float32)
         else:
             raise ValueError(f"Unsupported op in fallback: {node.op_type}")
     return env
+
+
+def measure_ort_cpu_ms(model_path: Path, inputs: dict[str, np.ndarray], warmup: int = 1, repeats: int = 3) -> float:
+    """Measure clean inference wall time (ms) of the original ONNX model on ONNX Runtime CPU."""
+    try:
+        import onnxruntime as ort
+
+        sess = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        out_names = [o.name for o in sess.get_outputs()]
+        for _ in range(warmup):
+            sess.run(out_names, inputs)
+        times = []
+        for _ in range(repeats):
+            t0 = time.perf_counter()
+            sess.run(out_names, inputs)
+            times.append((time.perf_counter() - t0) * 1000.0)
+        return float(np.median(times))
+    except ImportError:
+        model = onnx.load(model_path)
+        t0 = time.perf_counter()
+        _run_numpy_fallback(model, inputs)
+        return (time.perf_counter() - t0) * 1000.0
 
 
 def run_reference_and_calibrate(
@@ -34,7 +87,6 @@ def run_reference_and_calibrate(
     inputs = {k: np.asarray(v, dtype=np.float32) for k, v in np.load(inputs_path).items()}
     orig_outputs = [o.name for o in model.graph.output]
 
-    # Expose every activation tensor as a graph output to collect calibration ranges.
     calib_model = copy.deepcopy(model)
     existing = {o.name for o in calib_model.graph.output}
     all_acts = list(existing)

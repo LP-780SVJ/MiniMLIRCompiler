@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" width="1100" height="560">
+  <defs>
+    <style>
+      .title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 20px; font-weight: 700; fill: #0F172A; }
+      .subtitle { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 13px; fill: #475569; }
+      .row-title { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 14px; font-weight: 700; fill: #0F172A; }
+      .row-sub { font-family: "SF Mono", Menlo, Monaco, "PingFang SC", sans-serif; font-size: 11.5px; fill: #475569; }
+      .blk-title { font-family: -apple-system, "PingFang SC", "SF Mono", monospace; font-size: 12px; font-weight: 700; fill: #0F172A; }
+      .blk-sub { font-family: "SF Mono", Menlo, Monaco, sans-serif; font-size: 10.5px; fill: #334155; }
+      .axis { font-family: "SF Mono", Menlo, Monaco, sans-serif; font-size: 11px; fill: #64748B; }
+      .limit { font-family: -apple-system, "PingFang SC", "SF Mono", sans-serif; font-size: 12px; font-weight: 700; fill: #DC2626; }
+      .note { font-family: -apple-system, "PingFang SC", sans-serif; font-size: 12px; fill: #334155; }
+    </style>
+  </defs>
+
+  <rect width="1100" height="560" rx="16" fill="#FFFFFF" />
+  <rect x="1" y="1" width="1098" height="558" rx="15" fill="none" stroke="#E2E8F0" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="550" y="38" text-anchor="middle" class="title">128 KiB 片上 SRAM 静态布局与三种典型场景对比 (按真实字节比例绘制)</text>
+  <text x="550" y="60" text-anchor="middle" class="subtitle">地址布局顺序: [0] C Accumulator (始终 4B/elem) → [cSize] Bias → [aBase] A Region → [bBase] B Region (64B 对齐)</text>
+
+  <!-- Scale bar: x=60 (0 KB) to x=956 (128 KB), 7 px per KB -->
+  <!-- Gridlines every 32 KB -->
+  <line x1="60" y1="88" x2="60" y2="480" stroke="#CBD5E1" stroke-width="1" />
+  <line x1="284" y1="88" x2="284" y2="480" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="508" y1="88" x2="508" y2="480" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="732" y1="88" x2="732" y2="480" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="956" y1="82" x2="956" y2="485" stroke="#DC2626" stroke-width="2" stroke-dasharray="6,4" />
+
+  <text x="60" y="82" text-anchor="middle" class="axis">0 KB</text>
+  <text x="284" y="82" text-anchor="middle" class="axis">32 KB</text>
+  <text x="508" y="82" text-anchor="middle" class="axis">64 KB</text>
+  <text x="732" y="82" text-anchor="middle" class="axis">96 KB</text>
+  <text x="956" y="78" text-anchor="middle" class="limit">128 KiB SRAM 上限</text>
+
+  <!-- Scenario 1: DeepResMLP fc3_out O3 (Pin-A + DB, 112.25 KB) -->
+  <text x="60" y="114" class="row-title">场景 1 · DeepResMLP fc3_out [64×256×256] (O3 FP32: Pin-A(4x) + DB)</text>
+  <text x="60" y="131" class="row-sub">numK = 4, numN = 4 · 全部 4 个 A 切片常驻 SRAM 跨 N 复用 + B 双缓冲预取 → 占用 112.25 KB / 128 KB (87.7%)</text>
+
+  <!-- Bar 1: y=140, h=48, 7px/KB -->
+  <!-- C: 16KB = 112px (60..172) -->
+  <rect x="60" y="140" width="112" height="48" rx="4" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.5" />
+  <text x="116" y="162" text-anchor="middle" class="blk-title">C (FP32)</text>
+  <text x="116" y="177" text-anchor="middle" class="blk-sub">16 KB</text>
+  <!-- Bias: 0.25KB -> draw 6px thin marker (172..178) -->
+  <rect x="172" y="140" width="6" height="48" fill="#FEF08A" stroke="#CA8A04" stroke-width="1" />
+  <!-- A0..A3: 4 * 16KB = 64KB = 448px (178..626), 112px each -->
+  <rect x="178" y="140" width="112" height="48" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.5" />
+  <text x="234" y="162" text-anchor="middle" class="blk-title">A[k=0] 驻留</text>
+  <text x="234" y="177" text-anchor="middle" class="blk-sub">16 KB</text>
+  <rect x="290" y="140" width="112" height="48" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.5" />
+  <text x="346" y="162" text-anchor="middle" class="blk-title">A[k=1] 驻留</text>
+  <text x="346" y="177" text-anchor="middle" class="blk-sub">16 KB</text>
+  <rect x="402" y="140" width="112" height="48" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.5" />
+  <text x="458" y="162" text-anchor="middle" class="blk-title">A[k=2] 驻留</text>
+  <text x="458" y="177" text-anchor="middle" class="blk-sub">16 KB</text>
+  <rect x="514" y="140" width="112" height="48" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.5" />
+  <text x="570" y="162" text-anchor="middle" class="blk-title">A[k=3] 驻留</text>
+  <text x="570" y="177" text-anchor="middle" class="blk-sub">16 KB</text>
+  <!-- B Ping + B Pong: 2 * 16KB = 32KB = 224px (626..850) -->
+  <rect x="626" y="140" width="112" height="48" rx="3" fill="#FFEDD5" stroke="#EA580C" stroke-width="1.5" />
+  <text x="682" y="162" text-anchor="middle" class="blk-title">B Ping</text>
+  <text x="682" y="177" text-anchor="middle" class="blk-sub">16 KB</text>
+  <rect x="738" y="140" width="112" height="48" rx="3" fill="#FED7AA" stroke="#EA580C" stroke-width="1.5" />
+  <text x="794" y="162" text-anchor="middle" class="blk-title">B Pong</text>
+  <text x="794" y="177" text-anchor="middle" class="blk-sub">16 KB</text>
+  <!-- Free -->
+  <rect x="850" y="140" width="106" height="48" rx="3" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4,3" />
+  <text x="903" y="168" text-anchor="middle" class="axis">空闲 15.8K</text>
+  <text x="970" y="168" class="blk-title" style="fill:#047857;">112.2 KB</text>
+
+  <!-- Scenario 2: MiniMobileNet b2_out / b3_proj_out O3 (FP32 Stream-DB, 80.25 KB) -->
+  <text x="60" y="226" class="row-title">场景 2 · MiniMobileNet b2_out [1024×512×128] (O3 FP32: 整张输入 2.0 MiB = 16× SRAM → 自动退化 Stream-DB)</text>
+  <text x="60" y="243" class="row-sub">numK = 8 · 若 Pin-A 需 16 + 0.25 + 8×16 + 32 = 176.25 KB > 128 KB → 自动关闭 pinA，切换 A/B 双缓冲流式 → 占用 80.25 KB</text>
+
+  <!-- Bar 2: y=252, h=48 -->
+  <rect x="60" y="252" width="112" height="48" rx="4" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.5" />
+  <text x="116" y="274" text-anchor="middle" class="blk-title">C (FP32)</text>
+  <text x="116" y="289" text-anchor="middle" class="blk-sub">16 KB</text>
+  <rect x="172" y="252" width="6" height="48" fill="#FEF08A" stroke="#CA8A04" stroke-width="1" />
+  <!-- A Ping + A Pong: 32KB = 224px (178..402) -->
+  <rect x="178" y="252" width="112" height="48" rx="3" fill="#E0E7FF" stroke="#4F46E5" stroke-width="1.5" />
+  <text x="234" y="274" text-anchor="middle" class="blk-title">A Ping (k&amp;1=0)</text>
+  <text x="234" y="289" text-anchor="middle" class="blk-sub">16 KB</text>
+  <rect x="290" y="252" width="112" height="48" rx="3" fill="#C7D2FE" stroke="#4F46E5" stroke-width="1.5" />
+  <text x="346" y="274" text-anchor="middle" class="blk-title">A Pong (k&amp;1=1)</text>
+  <text x="346" y="289" text-anchor="middle" class="blk-sub">16 KB</text>
+  <!-- B Ping + B Pong: 32KB = 224px (402..626) -->
+  <rect x="402" y="252" width="112" height="48" rx="3" fill="#FFEDD5" stroke="#EA580C" stroke-width="1.5" />
+  <text x="458" y="274" text-anchor="middle" class="blk-title">B Ping</text>
+  <text x="458" y="289" text-anchor="middle" class="blk-sub">16 KB</text>
+  <rect x="514" y="252" width="112" height="48" rx="3" fill="#FED7AA" stroke="#EA580C" stroke-width="1.5" />
+  <text x="570" y="274" text-anchor="middle" class="blk-title">B Pong</text>
+  <text x="570" y="289" text-anchor="middle" class="blk-sub">16 KB</text>
+  <!-- Free -->
+  <rect x="626" y="252" width="330" height="48" rx="3" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4,3" />
+  <text x="791" y="280" text-anchor="middle" class="axis">空闲 47.8 KB (安全兜底，严格不越界)</text>
+  <text x="970" y="280" class="blk-title" style="fill:#4F46E5;">80.2 KB</text>
+
+  <!-- Scenario 3: MiniMobileNet b2_out / b3_proj_out O4 (INT8 unlocks Pin-A + DB, 56.25 KB!) -->
+  <text x="60" y="338" class="row-title">场景 3 · 同一层 MiniMobileNet b2_out [1024×512×128] (O4 INT8: 切片缩小 4× → 自动解锁 Pin-A(2x) + DB!)</text>
+  <text x="60" y="355" class="row-sub">INT32 累加器 C 仍占 16 KB，但 A/B 切片缩至 4 KB → 16 + 0.25 + 8×4(A 驻留) + 2×4(B 双缓冲) = 56.25 KB ≤ 128 KB!</text>
+
+  <!-- Bar 3: y=364, h=48 -->
+  <rect x="60" y="364" width="112" height="48" rx="4" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.5" />
+  <text x="116" y="386" text-anchor="middle" class="blk-title">C (INT32!)</text>
+  <text x="116" y="401" text-anchor="middle" class="blk-sub">16 KB (4B)</text>
+  <rect x="172" y="364" width="6" height="48" fill="#FEF08A" stroke="#CA8A04" stroke-width="1" />
+  <!-- A0..A7: 8 * 4KB = 32KB = 224px (178..402), 28px each -->
+  <rect x="178" y="364" width="224" height="48" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.5" />
+  <line x1="206" y1="364" x2="206" y2="412" stroke="#059669" stroke-width="0.9" stroke-dasharray="2,2" />
+  <line x1="234" y1="364" x2="234" y2="412" stroke="#059669" stroke-width="0.9" stroke-dasharray="2,2" />
+  <line x1="262" y1="364" x2="262" y2="412" stroke="#059669" stroke-width="0.9" stroke-dasharray="2,2" />
+  <line x1="290" y1="364" x2="290" y2="412" stroke="#059669" stroke-width="0.9" stroke-dasharray="2,2" />
+  <line x1="318" y1="364" x2="318" y2="412" stroke="#059669" stroke-width="0.9" stroke-dasharray="2,2" />
+  <line x1="346" y1="364" x2="346" y2="412" stroke="#059669" stroke-width="0.9" stroke-dasharray="2,2" />
+  <line x1="374" y1="364" x2="374" y2="412" stroke="#059669" stroke-width="0.9" stroke-dasharray="2,2" />
+  <text x="290" y="386" text-anchor="middle" class="blk-title">A[k=0..7] 全部 8 切片驻留</text>
+  <text x="290" y="401" text-anchor="middle" class="blk-sub">8 × 4 KB = 32 KB (INT8)</text>
+  <!-- B Ping + B Pong: 2 * 4KB = 8KB = 56px (402..458) -->
+  <rect x="402" y="364" width="28" height="48" rx="2" fill="#FFEDD5" stroke="#EA580C" stroke-width="1.5" />
+  <text x="416" y="392" text-anchor="middle" class="blk-sub" style="font-weight:700;">B0</text>
+  <rect x="430" y="364" width="28" height="48" rx="2" fill="#FED7AA" stroke="#EA580C" stroke-width="1.5" />
+  <text x="444" y="392" text-anchor="middle" class="blk-sub" style="font-weight:700;">B1</text>
+  <!-- Free -->
+  <rect x="458" y="364" width="498" height="48" rx="3" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4,3" />
+  <text x="707" y="392" text-anchor="middle" class="axis">空闲 71.8 KB (B0/B1 各 4 KB 异步 Ping-Pong 预取)</text>
+  <text x="970" y="392" class="blk-title" style="fill:#047857;">56.2 KB</text>
+
+  <!-- Legend / Key Takeaway Box -->
+  <rect x="60" y="446" width="980" height="86" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3" />
+  <rect x="80" y="462" width="16" height="14" rx="2" fill="#DBEAFE" stroke="#2563EB" />
+  <text x="104" y="473" class="note">C 累加器 (FP32 / INT32 均为 4B)</text>
+  <rect x="330" y="462" width="16" height="14" rx="2" fill="#FEF08A" stroke="#CA8A04" />
+  <text x="354" y="473" class="note">Bias (FP32, 0.25 KB)</text>
+  <rect x="520" y="462" width="16" height="14" rx="2" fill="#D1FAE5" stroke="#059669" />
+  <text x="544" y="473" class="note">Pin-A 常驻区 (跨 N-Tile 免重复 DMA)</text>
+  <rect x="800" y="462" width="16" height="14" rx="2" fill="#E0E7FF" stroke="#4F46E5" />
+  <rect x="820" y="462" width="16" height="14" rx="2" fill="#FED7AA" stroke="#EA580C" />
+  <text x="844" y="473" class="note">Ping-Pong 双缓冲槽</text>
+
+  <text x="80" y="504" class="note" style="font-weight:700;fill:#0F172A;">面试高亮：</text>
+  <text x="155" y="504" class="note">同一层 b2_out（2.0 MiB = 16× SRAM）在 FP32 下因行带溢出自动退化为 Stream-DB (80.2 KB)；量化为 INT8 后行带缩至 32 KB，</text>
+  <text x="155" y="522" class="note">编译器在 NPULowerToCmd.cpp 自动重新解锁 Pin-A 驻留（56.2 KB），无需人工调参，完美体现硬件感知编译。</text>
+</svg>

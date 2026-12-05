@@ -9,6 +9,7 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/InitLLVM.h"
 #include "llvm/Support/JSON.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cstdint>
@@ -73,6 +74,20 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  // Optional external weights binary backing npu.weight ops.
+  std::unique_ptr<llvm::MemoryBuffer> extWeightsBuf;
+  StringRef extRaw;
+  if (auto wfAttr = mainFunc->getAttrOfType<StringAttr>("npu.weights_file")) {
+    auto bufOrErr = llvm::MemoryBuffer::getFile(wfAttr.getValue());
+    if (!bufOrErr) {
+      llvm::errs() << "error: cannot read external weights file "
+                   << wfAttr.getValue() << "\n";
+      return 1;
+    }
+    extWeightsBuf = std::move(*bufOrErr);
+    extRaw = extWeightsBuf->getBuffer();
+  }
+
   // 1. Serialize DRAM tensor table & identify inputs / outputs.
   json::Array tensorsJson, inputsJson, outputsJson;
   llvm::DenseMap<int64_t, int64_t> dramBaseById;
@@ -88,10 +103,20 @@ int main(int argc, char **argv) {
     int64_t sizeBytes = cast<IntegerAttr>(dict.get("size_bytes")).getInt();
     dramBaseById[id] = base;
 
+    json::Array shapeJson;
+    if (auto shAttr = dyn_cast_or_null<ArrayAttr>(dict.get("shape"))) {
+      for (Attribute d : shAttr)
+        shapeJson.push_back(cast<IntegerAttr>(d).getInt());
+    } else {
+      shapeJson.push_back(rows);
+      shapeJson.push_back(cols);
+    }
+
     tensorsJson.push_back(json::Object{
         {"id", id},
         {"name", name.str()},
         {"kind", kind.str()},
+        {"shape", std::move(shapeJson)},
         {"rows", rows},
         {"cols", cols},
         {"dtype", elemBytes == 4 ? "float32" : "int8"},
@@ -105,39 +130,53 @@ int main(int argc, char **argv) {
       outputsJson.push_back(json::Object{{"name", name.str()}, {"tensor_id", id}});
   }
 
-  // 2. Pack constant weights/biases into flat weights.bin.
+  // 2. Pack constant weights/biases (inline arith.constant + external npu.weight).
   std::string weightsBytes;
   json::Array weightsJson;
   for (Operation &op : mainFunc.front()) {
-    auto cst = dyn_cast<arith::ConstantOp>(&op);
-    if (!cst)
-      continue;
-    auto tidAttr = cst->getAttrOfType<IntegerAttr>("npu.tensor_id");
-    if (!tidAttr)
-      continue;
-    int64_t tid = tidAttr.getInt();
-    int64_t fileOff = static_cast<int64_t>(weightsBytes.size());
+    if (auto cst = dyn_cast<arith::ConstantOp>(&op)) {
+      auto tidAttr = cst->getAttrOfType<IntegerAttr>("npu.tensor_id");
+      if (!tidAttr)
+        continue;
+      int64_t tid = tidAttr.getInt();
+      int64_t fileOff = static_cast<int64_t>(weightsBytes.size());
 
-    if (auto fpAttr = dyn_cast<DenseFPElementsAttr>(cst.getValue())) {
-      for (const APFloat &v : fpAttr.getValues<APFloat>()) {
-        float f = v.convertToFloat();
-        char buf[4];
-        std::memcpy(buf, &f, 4);
-        weightsBytes.append(buf, 4);
+      if (auto fpAttr = dyn_cast<DenseFPElementsAttr>(cst.getValue())) {
+        for (const APFloat &v : fpAttr.getValues<APFloat>()) {
+          float f = v.convertToFloat();
+          char buf[4];
+          std::memcpy(buf, &f, 4);
+          weightsBytes.append(buf, 4);
+        }
+      } else if (auto intAttr = dyn_cast<DenseIntElementsAttr>(cst.getValue())) {
+        for (const APInt &v : intAttr.getValues<APInt>()) {
+          int8_t b = static_cast<int8_t>(v.getSExtValue());
+          weightsBytes.push_back(static_cast<char>(b));
+        }
       }
-    } else if (auto intAttr = dyn_cast<DenseIntElementsAttr>(cst.getValue())) {
-      for (const APInt &v : intAttr.getValues<APInt>()) {
-        int8_t b = static_cast<int8_t>(v.getSExtValue());
-        weightsBytes.push_back(static_cast<char>(b));
-      }
+      int64_t sizeBytes = static_cast<int64_t>(weightsBytes.size()) - fileOff;
+      weightsJson.push_back(json::Object{
+          {"tensor_id", tid},
+          {"dram_base", dramBaseById[tid]},
+          {"file_offset", fileOff},
+          {"size_bytes", sizeBytes},
+      });
+    } else if (auto wOp = dyn_cast<WeightOp>(&op)) {
+      auto tidAttr = wOp->getAttrOfType<IntegerAttr>("npu.tensor_id");
+      if (!tidAttr)
+        continue;
+      int64_t tid = tidAttr.getInt();
+      int64_t srcOff = wOp.getFileOffset();
+      int64_t sz = wOp.getSizeBytes();
+      int64_t fileOff = static_cast<int64_t>(weightsBytes.size());
+      weightsBytes.append(extRaw.data() + srcOff, static_cast<size_t>(sz));
+      weightsJson.push_back(json::Object{
+          {"tensor_id", tid},
+          {"dram_base", dramBaseById[tid]},
+          {"file_offset", fileOff},
+          {"size_bytes", sz},
+      });
     }
-    int64_t sizeBytes = static_cast<int64_t>(weightsBytes.size()) - fileOff;
-    weightsJson.push_back(json::Object{
-        {"tensor_id", tid},
-        {"dram_base", dramBaseById[tid]},
-        {"file_offset", fileOff},
-        {"size_bytes", sizeBytes},
-    });
   }
 
   // 3. Emit flat instruction stream directly from NPU Command Ops.
@@ -215,7 +254,94 @@ int main(int argc, char **argv) {
     } else if (auto w = dyn_cast<WaitOp>(&op)) {
       instrsJson.push_back(json::Object{
           {"opcode", "WAIT"},
-          {"event_id", w.getEventId()},
+          {"event_id", static_cast<int64_t>(w.getEventId())},
+      });
+    } else if (auto ld3 = dyn_cast<DMALoad3DOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "DMA_LOAD_3D"},
+          {"tensor_id", ld3.getTensorId()},
+          {"c_offset", ld3.getCOffset()},
+          {"h_offset", ld3.getHOffset()},
+          {"w_offset", ld3.getWOffset()},
+          {"c_size", ld3.getCSize()},
+          {"h_size", ld3.getHSize()},
+          {"w_size", ld3.getWSize()},
+          {"src_h", ld3.getSrcH()},
+          {"src_w", ld3.getSrcW()},
+          {"sram_addr", ld3.getSramAddr()},
+          {"pad_top", ld3.getPadTop()},
+          {"pad_bot", ld3.getPadBot()},
+          {"pad_left", ld3.getPadLeft()},
+          {"pad_right", ld3.getPadRight()},
+          {"dst_h", ld3.getDstH()},
+          {"dst_w", ld3.getDstW()},
+          {"dst_h_offset", ld3.getDstHOffset()},
+          {"halo_src_sram", static_cast<int64_t>(ld3.getHaloSrcSram())},
+          {"halo_src_h", ld3.getHaloSrcH()},
+          {"halo_rows", ld3.getHaloRows()},
+          {"elem_bytes", ld3.getElemBytes()},
+          {"role", ld3.getRole().str()},
+          {"async", ld3.getAsyncFlag()},
+          {"event_id", static_cast<int64_t>(ld3.getEventId())},
+      });
+    } else if (auto st3 = dyn_cast<DMAStore3DOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "DMA_STORE_3D"},
+          {"tensor_id", st3.getTensorId()},
+          {"c_offset", st3.getCOffset()},
+          {"h_offset", st3.getHOffset()},
+          {"w_offset", st3.getWOffset()},
+          {"c_size", st3.getCSize()},
+          {"h_size", st3.getHSize()},
+          {"w_size", st3.getWSize()},
+          {"dst_h", st3.getDstH()},
+          {"dst_w", st3.getDstW()},
+          {"sram_addr", st3.getSramAddr()},
+          {"elem_bytes", st3.getElemBytes()},
+          {"async", st3.getAsyncFlag()},
+          {"event_id", static_cast<int64_t>(st3.getEventId())},
+      });
+    } else if (auto cv = dyn_cast<Conv2DTileOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "CONV2D_TILE"},
+          {"in_sram", cv.getInSram()},
+          {"w_sram", cv.getWSram()},
+          {"c_sram", cv.getCSram()},
+          {"ci", cv.getCi()},
+          {"hi", cv.getHi()},
+          {"wi", cv.getWi()},
+          {"co", cv.getCo()},
+          {"ho", cv.getHo()},
+          {"wo", cv.getWo()},
+          {"kh", cv.getKh()},
+          {"kw", cv.getKw()},
+          {"sh", cv.getSh()},
+          {"sw", cv.getSw()},
+          {"is_int8", cv.getIsInt8()},
+          {"in_scale", static_cast<double>(cv.getInScale().convertToFloat())},
+          {"w_scale", static_cast<double>(cv.getWScale().convertToFloat())},
+          {"out_scale", static_cast<double>(cv.getOutScale().convertToFloat())},
+          {"bias_sram", static_cast<int64_t>(cv.getBiasSram())},
+          {"has_relu", cv.getHasRelu()},
+          {"is_last_ci", cv.getIsLastCi()},
+          {"out_sram", cv.getOutSram()},
+          {"out_is_int8", cv.getOutIsInt8()},
+      });
+    } else if (auto mp = dyn_cast<MaxPool2DTileOp>(&op)) {
+      instrsJson.push_back(json::Object{
+          {"opcode", "MAXPOOL2D_TILE"},
+          {"in_sram", mp.getInSram()},
+          {"out_sram", mp.getOutSram()},
+          {"c", mp.getC()},
+          {"hi", mp.getHi()},
+          {"wi", mp.getWi()},
+          {"ho", mp.getHo()},
+          {"wo", mp.getWo()},
+          {"kh", mp.getKh()},
+          {"kw", mp.getKw()},
+          {"sh", mp.getSh()},
+          {"sw", mp.getSw()},
+          {"is_int8", mp.getIsInt8()},
       });
     }
   }
@@ -229,11 +355,15 @@ int main(int argc, char **argv) {
   int64_t sramPeak = 0;
   if (auto s = mainFunc->getAttrOfType<IntegerAttr>("npu.sram_peak_bytes"))
     sramPeak = s.getInt();
+  int64_t convInNoHalo = 0;
+  if (auto h = mainFunc->getAttrOfType<IntegerAttr>("npu.conv_in_no_halo_bytes"))
+    convInNoHalo = h.getInt();
 
   json::Object program{
       {"target", targetName},
       {"dram_total_bytes", dramTotal},
       {"sram_peak_bytes", sramPeak},
+      {"conv_in_no_halo_bytes", convInNoHalo},
       {"tensors", std::move(tensorsJson)},
       {"inputs", std::move(inputsJson)},
       {"outputs", std::move(outputsJson)},
@@ -251,9 +381,10 @@ int main(int argc, char **argv) {
   llvm::sys::path::append(progPath, "program.json");
   llvm::sys::path::append(weightPath, "weights.bin");
 
+  // Compact JSON keeps large VGG-11 instruction streams small & fast to parse.
   std::string progStr;
   llvm::raw_string_ostream progOs(progStr);
-  progOs << llvm::formatv("{0:2}\n", json::Value(std::move(program)));
+  progOs << json::Value(std::move(program)) << "\n";
 
   if (!writeBinary(progPath, progStr) || !writeBinary(weightPath, weightsBytes))
     return 1;
